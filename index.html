@@ -61,7 +61,7 @@ const { useState, useEffect, useRef } = React;
 // So: use a HiveMQ credential that is SUBSCRIBE-ONLY on "fishline/state"
 // (create a restricted user/ACL rule in HiveMQ Cloud's console for this),
 // never the same publish-capable credential your Pi orchestrator uses.
-const MQTT_URL = "bb16e76a98ed450396a3e37d4f0246b8.s1.eu.hivemq.cloud:8884/mqtt"; // MQTT-over-WebSockets port
+const MQTT_URL = "wss://bb16e76a98ed450396a3e37d4f0246b8.s1.eu.hivemq.cloud:8884/mqtt";
 const MQTT_USERNAME = "kurasa";
 const MQTT_PASSWORD = "12345678";
 const MQTT_TOPIC = "fishline/state";
