@@ -11,7 +11,7 @@
 <!-- Babel Standalone: lets the browser run the JSX below directly, no build step needed -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js" crossorigin></script>
 <!-- MQTT.js browser build: talks to HiveMQ Cloud over MQTT-over-WebSockets (wss://) -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js" crossorigin></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.3.4/mqtt.min.js" crossorigin></script>
 
 <style>
   html, body { margin: 0; padding: 0; background: #0B0E12; }
@@ -154,12 +154,40 @@ function App() {
       console.error("Set MQTT_URL / MQTT_USERNAME / MQTT_PASSWORD at the top of this file's <script>.");
       return;
     }
-    const client = mqtt.connect(MQTT_URL, {
-      username: MQTT_USERNAME,
-      password: MQTT_PASSWORD,
-      clientId: `dashboard_${Math.random().toString(16).slice(2, 10)}`,
-      reconnectPeriod: 2000,
-    });
+    // Browsers can only speak MQTT over WebSockets — never raw TCP/TLS.
+    // If MQTT_URL isn't ws:// or wss://, mqtt.js falls through to a
+    // Node-only code path (net.createConnection) that doesn't exist in a
+    // browser, and throws "createConnection is not a function".
+    // HiveMQ Cloud's WebSocket port is 8884 (NOT 8883, which is TLS-only),
+    // and the path must end in /mqtt — e.g.:
+    //   wss://your-cluster-id.s1.eu.hivemq.cloud:8884/mqtt
+    if (!/^wss?:\/\//i.test(MQTT_URL)) {
+      const msg = `MQTT_URL must start with "ws://" or "wss://" — got: ${MQTT_URL}\n` +
+        `Browsers can't open raw TCP/TLS sockets. For HiveMQ Cloud, use the WebSocket port ` +
+        `(8884, not 8883) and end the URL in "/mqtt", e.g.:\n` +
+        `  wss://your-cluster-id.s1.eu.hivemq.cloud:8884/mqtt`;
+      console.error(msg);
+      showFallback(msg);
+      return;
+    }
+    let client;
+    try {
+      client = mqtt.connect(MQTT_URL, {
+        protocol: "wss", // force WebSocket transport explicitly — don't rely on
+                          // mqtt.js re-parsing this from the URL string, since
+                          // that auto-detection has had browser-bundle bugs
+                          // (some versions fall through to a Node-only TCP
+                          // path here, throwing "createConnection is not a
+                          // function" even with a correct wss:// URL)
+        username: MQTT_USERNAME,
+        password: MQTT_PASSWORD,
+        clientId: `dashboard_${Math.random().toString(16).slice(2, 10)}`,
+        reconnectPeriod: 2000,
+      });
+    } catch (e) {
+      showFallback(`mqtt.connect() threw: ${e && e.message || e}\nCheck MQTT_URL is a valid wss:// URL.`);
+      return;
+    }
 
     client.on("connect", () => {
       setConnected(true);
