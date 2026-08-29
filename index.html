@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Fish Quality Inspection Line</title>
+
+<!-- React + ReactDOM (production builds) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js" crossorigin></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js" crossorigin></script>
+<!-- Babel Standalone: lets the browser run the JSX below directly, no build step needed -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js" crossorigin></script>
+<!-- MQTT.js browser build: talks to HiveMQ Cloud over MQTT-over-WebSockets (wss://) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js" crossorigin></script>
+
+<style>
+  html, body { margin: 0; padding: 0; background: #0B0E12; }
+  #root { min-height: 100vh; }
+  #fallback {
+    display: none; min-height: 100vh; box-sizing: border-box; padding: 24px;
+    font-family: "SF Mono", "JetBrains Mono", Consolas, monospace; font-size: 13px;
+    color: #F2555C; background: #0B0E12; white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<!-- Shown only if something above fails to load/run, instead of a silent blank page -->
+<div id="fallback"></div>
+<script>
+  function showFallback(msg) {
+    var root = document.getElementById("root");
+    var fb = document.getElementById("fallback");
+    if (root) root.style.display = "none";
+    if (fb) { fb.style.display = "block"; fb.textContent = "[dashboard failed to load]\n" + msg; }
+  }
+  window.addEventListener("error", function (e) {
+    showFallback((e && e.message) || "Unknown script error — check console for details.");
+  });
+  window.addEventListener("load", function () {
+    setTimeout(function () {
+      if (typeof React === "undefined") showFallback("React did not load — check network access to cdnjs.cloudflare.com.");
+      else if (typeof ReactDOM === "undefined") showFallback("ReactDOM did not load — check network access to cdnjs.cloudflare.com.");
+      else if (typeof Babel === "undefined") showFallback("Babel Standalone did not load — check network access to cdnjs.cloudflare.com.");
+      else if (typeof mqtt === "undefined") showFallback("mqtt.js did not load — check network access to cdnjs.cloudflare.com.");
+    }, 1500);
+  });
+</script>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef } = React;
+
+// ---------------------------------------------------------------------
+// HiveMQ Cloud connection settings
+// ---------------------------------------------------------------------
+// Fill these in with your own cluster's details. Because this is a plain
+// static HTML file with no build step, there is no .env file to hide
+// these in — anything here is visible to anyone who views this page's
+// source once it's deployed on GitHub Pages.
+//
+// So: use a HiveMQ credential that is SUBSCRIBE-ONLY on "fishline/state"
+// (create a restricted user/ACL rule in HiveMQ Cloud's console for this),
+// never the same publish-capable credential your Pi orchestrator uses.
+const MQTT_URL = "bb16e76a98ed450396a3e37d4f0246b8.s1.eu.hivemq.cloud:8884/mqtt"; // MQTT-over-WebSockets port
+const MQTT_USERNAME = "kurasa";
+const MQTT_PASSWORD = "12345678";
+const MQTT_TOPIC = "fishline/state";
+
+const COLORS = {
+  bg: "#0B0E12", panel: "#151A21", panel2: "#1B222B", border: "#262E38",
+  text: "#EDEFF2", textDim: "#8A93A3", textFaint: "#5B6472",
+  teal: "#2FD9C4", amber: "#F2B84B", green: "#46D88A", red: "#F2555C",
+};
+const MONO = '"SF Mono", "JetBrains Mono", "Roboto Mono", Consolas, monospace';
+const SANS = '-apple-system, "Segoe UI", Helvetica, Arial, sans-serif';
+
+const ZONE_PCT = { entry: 8, cnn: 37, voc: 66, exit: 92 };
+
+// ---------------------------------------------------------------------
+// Inline icons (real lucide paths, no npm package needed)
+// ---------------------------------------------------------------------
+function Icon({ d, size = 16, color = "currentColor", children }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none"
+         stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      {children || <path d={d} />}
+    </svg>
+  );
+}
+const Fish = (p) => (
+  <Icon {...p}>
+    <path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z" stroke={p.color || "currentColor"} />
+    <path d="M18 12v.5" stroke={p.color || "currentColor"} />
+    <path d="M16 17.93a9.77 9.77 0 0 1 0-11.86" stroke={p.color || "currentColor"} />
+    <path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33" stroke={p.color || "currentColor"} />
+    <path d="M10.46 7.26C10.2 5.88 9.17 4.24 8 3h5.8a2 2 0 0 1 1.98 1.67l.23 1.4" stroke={p.color || "currentColor"} />
+    <path d="m16.01 17.93-.23 1.4A2 2 0 0 1 13.8 21H9.5a5.96 5.96 0 0 0 1.49-3.98" stroke={p.color || "currentColor"} />
+  </Icon>
+);
+const Camera = (p) => (
+  <Icon {...p}>
+    <path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z" stroke={p.color || "currentColor"} />
+    <circle cx="12" cy="13" r="3" stroke={p.color || "currentColor"} />
+  </Icon>
+);
+const Wind = (p) => (
+  <Icon {...p}>
+    <path d="M12.8 19.6A2 2 0 1 0 14 16H2" stroke={p.color || "currentColor"} />
+    <path d="M17.5 8a2.5 2.5 0 1 1 2 4H2" stroke={p.color || "currentColor"} />
+    <path d="M9.8 4.4A2 2 0 1 1 11 8H2" stroke={p.color || "currentColor"} />
+  </Icon>
+);
+const CheckCircle2 = (p) => (
+  <Icon {...p}>
+    <path d="M21.801 10A10 10 0 1 1 17 3.335" stroke={p.color || "currentColor"} />
+    <path d="m9 11 3 3L22 4" stroke={p.color || "currentColor"} />
+  </Icon>
+);
+const AlertOctagon = (p) => (
+  <Icon {...p}>
+    <path d="M12 16h.01" stroke={p.color || "currentColor"} />
+    <path d="M12 8v4" stroke={p.color || "currentColor"} />
+    <path d="M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z" stroke={p.color || "currentColor"} />
+  </Icon>
+);
+const Undo2 = (p) => (
+  <Icon {...p}>
+    <path d="M9 14 4 9l5-5" stroke={p.color || "currentColor"} />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" stroke={p.color || "currentColor"} />
+  </Icon>
+);
+
+const ZONES = [
+  { id: "entry", label: "ENTRY", Icon: Fish },
+  { id: "cnn", label: "CNN VISION", Icon: Camera },
+  { id: "voc", label: "VOC SENSE", Icon: Wind },
+  { id: "exit", label: "EXIT", Icon: CheckCircle2 },
+];
+
+function App() {
+  const [connected, setConnected] = useState(false);
+  const [state, setState] = useState({
+    status: "CONNECTING",
+    zone: "entry",
+    zone_state: "idle",
+    counts: { good: 0, spoiled: 0 },
+    sensors: {},
+    logs: [],
+  });
+  const logEndRef = useRef(null);
+
+  useEffect(() => {
+    if (!MQTT_URL || MQTT_URL.includes("YOUR-CLUSTER-ID")) {
+      console.error("Set MQTT_URL / MQTT_USERNAME / MQTT_PASSWORD at the top of this file's <script>.");
+      return;
+    }
+    const client = mqtt.connect(MQTT_URL, {
+      username: MQTT_USERNAME,
+      password: MQTT_PASSWORD,
+      clientId: `dashboard_${Math.random().toString(16).slice(2, 10)}`,
+      reconnectPeriod: 2000,
+    });
+
+    client.on("connect", () => {
+      setConnected(true);
+      client.subscribe(MQTT_TOPIC);
+    });
+    client.on("close", () => setConnected(false));
+    client.on("error", (err) => console.error("MQTT error:", err));
+
+    client.on("message", (_topic, payload) => {
+      try {
+        const data = JSON.parse(payload.toString());
+        setState(data);
+      } catch (e) {
+        console.error("Bad payload:", e);
+      }
+    });
+
+    return () => client.end(true);
+  }, []);
+
+  useEffect(() => {
+    logEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [state.logs]);
+
+  const estopped = state.status === "E-STOPPED";
+  const beltPct = ZONE_PCT[state.zone] ?? 8;
+  const rejecting = state.zone_state === "fail";
+  const zoneColor = {
+    idle: COLORS.textFaint, moving: COLORS.amber, scanning: COLORS.teal,
+    pass: COLORS.green, fail: COLORS.red,
+  }[state.zone_state] || COLORS.textFaint;
+
+  const total = (state.counts?.good || 0) + (state.counts?.spoiled || 0);
+  const s = state.sensors || {};
+
+  return (
+    <div style={{ minHeight: "100vh", background: COLORS.bg, color: COLORS.text, fontFamily: SANS, padding: 20, boxSizing: "border-box" }}>
+      <style>{`
+        * { box-sizing: border-box; }
+        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+        @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0; } }
+        .pulse { animation: pulse 1.1s ease-in-out infinite; }
+        .blink { animation: blink 0.9s step-start infinite; }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-thumb { background: ${COLORS.border}; border-radius: 4px; }
+      `}</style>
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 18 }}>
+        <div>
+          <div style={{ fontSize: 11, letterSpacing: "0.16em", color: COLORS.textFaint, fontFamily: MONO }}>LINE-01 · REAL-TIME MONITOR</div>
+          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }}>Fish Quality Inspection Line</div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div style={{ fontFamily: MONO, fontSize: 11, color: connected ? COLORS.textDim : COLORS.red }}>
+            {connected ? "● broker connected" : "○ connecting to broker..."}
+          </div>
+          <div style={{
+            display: "flex", alignItems: "center", gap: 8, padding: "8px 14px", borderRadius: 8,
+            border: `1px solid ${estopped ? COLORS.red : COLORS.green}55`,
+            background: estopped ? `${COLORS.red}15` : `${COLORS.green}12`,
+          }}>
+            <span className={estopped ? "blink" : ""} style={{ width: 8, height: 8, borderRadius: "50%", background: estopped ? COLORS.red : COLORS.green, display: "inline-block" }} />
+            <span style={{ fontFamily: MONO, fontSize: 12, fontWeight: 700, color: estopped ? COLORS.red : COLORS.green }}>
+              {state.status}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {estopped && (
+        <div style={{ background: `${COLORS.red}18`, border: `1px solid ${COLORS.red}55`, borderRadius: 8, padding: "10px 16px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10 }}>
+          <AlertOctagon size={18} color={COLORS.red} />
+          <span style={{ fontFamily: MONO, fontSize: 13, color: COLORS.red, fontWeight: 700 }}>
+            EMERGENCY STOP ENGAGED — belt power cut at the driver
+          </span>
+        </div>
+      )}
+
+      <div style={{ background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: 12, padding: "28px 24px 22px", marginBottom: 16 }}>
+        <div style={{ fontSize: 11, letterSpacing: "0.14em", color: COLORS.textFaint, fontFamily: MONO, marginBottom: 22 }}>BELT SCHEMATIC</div>
+        <div style={{ position: "relative", height: 110 }}>
+          <div style={{
+            position: "absolute", top: 46, left: 0, right: 0, height: 18, borderRadius: 9,
+            background: `repeating-linear-gradient(115deg, ${COLORS.panel2} 0 8px, ${COLORS.border} 8px 9px)`,
+            border: `1px solid ${COLORS.border}`,
+          }} />
+          {ZONES.map((z) => {
+            const isActive = z.id === state.zone && !estopped;
+            const ZIcon = z.Icon;
+            return (
+              <div key={z.id} style={{ position: "absolute", left: `${ZONE_PCT[z.id]}%`, top: 0, transform: "translateX(-50%)", textAlign: "center", width: 90 }}>
+                <div className={isActive && state.zone_state === "scanning" ? "pulse" : ""} style={{
+                  width: 34, height: 34, borderRadius: "50%", margin: "0 auto 6px",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  border: `1px solid ${isActive ? zoneColor : COLORS.border}`,
+                  background: isActive ? `${zoneColor}18` : COLORS.panel2, transition: "all 0.3s ease",
+                }}>
+                  <ZIcon size={16} color={isActive ? zoneColor : COLORS.textFaint} />
+                </div>
+                <div style={{ fontFamily: MONO, fontSize: 10, letterSpacing: "0.08em", color: isActive ? COLORS.text : COLORS.textFaint }}>{z.label}</div>
+              </div>
+            );
+          })}
+          <div style={{
+            position: "absolute", top: 40, left: `${beltPct}%`, transform: "translateX(-50%)",
+            width: 30, height: 30, borderRadius: "50%", background: rejecting ? COLORS.red : zoneColor,
+            boxShadow: `0 0 16px ${rejecting ? COLORS.red : zoneColor}88`,
+            transition: "left 0.9s cubic-bezier(0.4,0,0.2,1), background 0.3s ease",
+            display: "flex", alignItems: "center", justifyContent: "center",
+          }}>
+            <Fish size={14} color={COLORS.bg} />
+          </div>
+          <div style={{ position: "absolute", top: 78, left: "8%", display: "flex", alignItems: "center", gap: 6, opacity: rejecting ? 1 : 0.25, transition: "opacity 0.3s" }}>
+            <Undo2 size={13} color={COLORS.red} />
+            <span style={{ fontFamily: MONO, fontSize: 10, color: COLORS.red }}>REJECT BIN</span>
+          </div>
+        </div>
+        <div style={{ marginTop: 18, fontFamily: MONO, fontSize: 12, color: COLORS.textDim }}>
+          <span style={{ color: zoneColor, textTransform: "uppercase", fontWeight: 700 }}>{estopped ? "halted" : state.zone_state}</span>
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12, marginBottom: 16 }}>
+        {[
+          { label: "ACCEPTED", val: state.counts?.good || 0, color: COLORS.green },
+          { label: "REJECTED", val: state.counts?.spoiled || 0, color: COLORS.red },
+          { label: "TOTAL", val: total, color: COLORS.textDim },
+        ].map((c) => (
+          <div key={c.label} style={{ background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: 10, padding: "14px 16px" }}>
+            <div style={{ fontFamily: MONO, fontSize: 10, letterSpacing: "0.1em", color: COLORS.textFaint, marginBottom: 6 }}>{c.label}</div>
+            <div style={{ fontFamily: MONO, fontSize: 26, fontWeight: 700, color: c.color }}>{c.val}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr", gap: 16, alignItems: "start" }}>
+        <div style={{ background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: 12, padding: 18 }}>
+          <div style={{ fontSize: 11, letterSpacing: "0.14em", color: COLORS.textFaint, fontFamily: MONO, marginBottom: 14 }}>SENSOR READOUT</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 10 }}>
+            {[
+              { label: "MQ-3 ALCOHOL", val: s.alcohol_ppm, unit: "ppm" },
+              { label: "MQ-9 CO", val: s.co_ppm, unit: "ppm" },
+              { label: "MQ-5 LPG", val: s.lpg_ppm, unit: "ppm" },
+              { label: "MQ-135 CO2-EQ", val: s.co2_ppm, unit: "ppm" },
+              { label: "TEMP", val: s.temperature_c, unit: "°C" },
+              { label: "HUMIDITY", val: s.humidity_pct, unit: "%" },
+            ].map((r) => (
+              <div key={r.label} style={{ background: COLORS.panel2, borderRadius: 8, padding: "10px 12px" }}>
+                <div style={{ fontFamily: MONO, fontSize: 9, color: COLORS.textFaint, letterSpacing: "0.08em" }}>{r.label}</div>
+                <div style={{ fontFamily: MONO, fontSize: 16, color: COLORS.text, marginTop: 2 }}>
+                  {r.val ?? "—"}<span style={{ fontSize: 11, color: COLORS.textFaint }}> {r.unit}</span>
+                </div>
+              </div>
+            ))}
+            <div style={{ background: COLORS.panel2, borderRadius: 8, padding: "10px 12px" }}>
+              <div style={{ fontFamily: MONO, fontSize: 9, color: COLORS.textFaint, letterSpacing: "0.08em" }}>MQ-137 NH3</div>
+              <div style={{ fontFamily: MONO, fontSize: 16, marginTop: 2, color: s.nh3_alert ? COLORS.red : COLORS.green, fontWeight: 700 }}>
+                {s.nh3_alert === undefined ? "—" : s.nh3_alert ? "ALERT" : "OK"}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: 12, padding: 18, display: "flex", flexDirection: "column", height: 400 }}>
+          <div style={{ fontSize: 11, letterSpacing: "0.14em", color: COLORS.textFaint, fontFamily: MONO, marginBottom: 12 }}>LIVE LOG</div>
+          <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 4 }}>
+            {(state.logs || []).map((l, i) => (
+              <div key={i} style={{ fontFamily: MONO, fontSize: 11.5, lineHeight: 1.6, display: "flex", gap: 8 }}>
+                <span style={{ color: COLORS.textFaint }}>{l.t}</span>
+                <span style={{ color: l.kind === "pass" ? COLORS.green : l.kind === "fail" ? COLORS.red : l.kind === "sys" ? COLORS.amber : COLORS.textDim }}>{l.msg}</span>
+              </div>
+            ))}
+            <div ref={logEndRef} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+try {
+  ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+} catch (e) {
+  showFallback(String(e && e.stack || e));
+}
+</script>
+</body>
+</html>
