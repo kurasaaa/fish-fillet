@@ -17,13 +17,16 @@
   .conn{font-size:11px;color:#8A93A3}
   .status-pill{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:8px;border:1px solid #46D88A55;background:#46D88A12}
   .status-pill.estop{border-color:#F2555C55;background:#F2555C15}
+  .status-pill.halted{border-color:#F2B84B55;background:#F2B84B15}
   .dot{width:8px;height:8px;border-radius:50%;background:#46D88A;display:inline-block}
   .estop .dot{background:#F2555C;animation:blink .9s step-start infinite}
+  .halted .dot{background:#F2B84B;animation:blink .9s step-start infinite}
   @keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 
   .banner{background:#F2555C18;border:1px solid #F2555C55;border-radius:8px;padding:10px 16px;margin-bottom:16px;display:none;align-items:center;gap:10px;font-size:13px;color:#F2555C;font-weight:700}
   .banner.show{display:flex}
+  .banner.fault{background:#F2B84B18;border-color:#F2B84B55;color:#F2B84B}
 
   .panel{background:#151A21;border:1px solid #262E38;border-radius:12px;padding:18px;margin-bottom:16px}
   .section-label{font-size:11px;letter-spacing:.14em;color:#5B6472;margin-bottom:14px}
@@ -86,6 +89,10 @@
     ⚠ EMERGENCY STOP ENGAGED — belt power cut at the driver
   </div>
 
+  <div class="banner fault" id="faultBanner">
+    ⚠ LINE HALTED — a checkpoint or sensor fault stopped the cycle; needs a manual look before it will run again
+  </div>
+
   <div class="panel">
     <div class="section-label mono">BELT SCHEMATIC</div>
     <div class="belt-wrap">
@@ -138,6 +145,13 @@
 // ---------- MQTT CONNECTION — HiveMQ Cloud, auto-connects on page load ----------
 // Use a SUBSCRIBE-ONLY credential here — this is a public static page, so
 // anything in this file is visible to anyone who opens dev tools/view-source.
+// IMPORTANT: this must be a DIFFERENT credential than the one orchestrator.py
+// uses to publish, with an ACL that only allows subscribing to fishline/state
+// and does NOT allow publishing to it. See docs/BUGS_AND_FIXES.md item #7 —
+// as shipped, this page used the exact same username/password as the Pi's
+// publisher, which means anyone who opens dev tools here could also connect
+// and publish fake state to the whole line. Rotate the password before
+// using this for anything real.
 const HIVEMQ_HOST = "bb16e76a98ed450396a3e37d4f0246b8.s1.eu.hivemq.cloud";
 const HIVEMQ_PORT = 8884; // WebSocket TLS port (NOT 8883 — that's for device/backend connections)
 const HIVEMQ_USER = "kurasa";
@@ -187,16 +201,24 @@ function setConnStatus(kind, msg) {
 // ---------- RENDER STATE INTO THE PAGE ----------
 const ZONE_PCT = { entry: 8, cnn: 37, voc: 66, exit: 92 };
 const ZONE_IDS = ['entry', 'cnn', 'voc', 'exit'];
-const ZONE_COLORS = { idle: '#5B6472', moving: '#F2B84B', scanning: '#2FD9C4', pass: '#46D88A', fail: '#F2555C' };
+const ZONE_COLORS = { idle: '#5B6472', moving: '#F2B84B', scanning: '#2FD9C4', pass: '#46D88A', fail: '#F2555C', error: '#F2B84B' };
 
 function renderState(state) {
   const estopped = state.status === 'E-STOPPED';
+  // "HALTED" is a distinct fault state (checkpoint timeout, dropped sensor,
+  // aborted reject reverse, ...) -- previously the dashboard had no way to
+  // tell this apart from ordinary RUNNING, since orchestrator.py always
+  // reported status="RUNNING" even mid-fault. Fixed on the Pi side too;
+  // see docs/BUGS_AND_FIXES.md item #5.
+  const halted = state.status === 'HALTED';
 
   // top status pill
   document.getElementById('statusPill').classList.toggle('estop', estopped);
+  document.getElementById('statusPill').classList.toggle('halted', halted && !estopped);
   document.getElementById('statusText').textContent = state.status || '—';
-  document.getElementById('statusText').style.color = estopped ? '#F2555C' : '#46D88A';
+  document.getElementById('statusText').style.color = estopped ? '#F2555C' : halted ? '#F2B84B' : '#46D88A';
   document.getElementById('estopBanner').classList.toggle('show', estopped);
+  document.getElementById('faultBanner').classList.toggle('show', halted && !estopped);
 
   // belt schematic
   const zoneColor = ZONE_COLORS[state.zone_state] || '#5B6472';
@@ -218,7 +240,7 @@ function renderState(state) {
   marker.style.boxShadow = `0 0 16px ${rejecting ? '#F2555C' : zoneColor}88`;
 
   document.getElementById('rejectTag').classList.toggle('show', rejecting);
-  document.getElementById('zoneStateText').textContent = estopped ? 'halted' : (state.zone_state || 'idle');
+  document.getElementById('zoneStateText').textContent = estopped ? 'halted (e-stop)' : halted ? 'halted (fault)' : (state.zone_state || 'idle');
 
   // counts
   const good = state.counts?.good || 0;
@@ -235,15 +257,10 @@ function renderState(state) {
   setSensor('s-co2', s.co2_ppm, 'ppm');
   setSensor('s-temp', s.temperature_c, '°C');
   setSensor('s-hum', s.humidity_pct, '%');
-  const nh3El = document.getElementById('s-nh3');
-  if (s.nh3_alert === undefined) {
-    nh3El.textContent = '—';
-    nh3El.style.color = '#EDEFF2';
-  } else {
-    nh3El.textContent = s.nh3_alert ? 'ALERT' : 'OK';
-    nh3El.style.color = s.nh3_alert ? '#F2555C' : '#46D88A';
-    nh3El.style.fontWeight = '700';
-  }
+  // NH3 used to be a digital ALERT/OK flag; the sensor is now wired through
+  // an ADS1115 as a calibrated (well, semi-calibrated -- see
+  // docs/BUGS_AND_FIXES.md) ppm reading, same as the other four gas tiles.
+  setSensor('s-nh3', s.nh3_ppm, 'ppm');
 
   // log
   const logBody = document.getElementById('logBody');
@@ -252,7 +269,17 @@ function renderState(state) {
     const kindColor = l.kind === 'pass' ? '#46D88A' : l.kind === 'fail' ? '#F2555C' : l.kind === 'sys' ? '#F2B84B' : '#8A93A3';
     const line = document.createElement('div');
     line.className = 'log-line';
-    line.innerHTML = `<span class="log-t">${l.t}</span><span style="color:${kindColor}">${l.msg}</span>`;
+    // Built with textContent (not innerHTML) so a log message containing
+    // "<" or "&" (e.g. a file path or an error string) can't break the
+    // layout or be interpreted as markup.
+    const tSpan = document.createElement('span');
+    tSpan.className = 'log-t';
+    tSpan.textContent = l.t;
+    const msgSpan = document.createElement('span');
+    msgSpan.style.color = kindColor;
+    msgSpan.textContent = l.msg;
+    line.appendChild(tSpan);
+    line.appendChild(msgSpan);
     logBody.appendChild(line);
   });
   logBody.scrollTop = logBody.scrollHeight;
