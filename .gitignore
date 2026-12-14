@@ -1,0 +1,32 @@
+# runtime / local
+config/machine_config.toml
+config/operator_overrides*.json
+logs/
+captures/
+captures_current_build/
+__pycache__/
+*.pyc
+.pytest_cache/
+firmware/*/build/
+.env
+secrets.*
+# archives, backups, report drafts
+backups/
+*.zip
+*.tgz
+*.rar
+*.docx
+*.pptx
+*.pdf.bak
+# AI-assistant notes, graph output
+CLAUDE.md
+context.md
+claude-design.md
+graphify-out/
+# large data / binaries (see README)
+"trout dataset/"
+trout dataset/
+models/final_model.keras
+yolo11n-cls.pt
+renders/animation/*.mp4
+renders/animation/*.blend

@@ -1,0 +1,188 @@
+# Fish Fillet QC Line — machine configuration (single source of truth)
+#
+# Copy to machine_config.toml (git-ignored) and edit. Every value is checked at
+# start-up (fishline/config.py); one bad value blocks motion with CFG-001 naming the key.
+# Tags:  PROV = provisional, calibrate it   UNCONF = hardware detail not yet confirmed
+# After changing anything under [pins.motor_node], [pins.sensor_node], [chute],
+# [relays], [conveyor] firmware keys or [voc.sensors.*].adc run
+#     python tools/gen_firmware_config.py
+# and reflash both Arduinos; otherwise start-up stops with CFG-002.
+
+[meta]
+config_version = 2
+line_name = "Fish Fillet QC Line"
+
+[nodes.motor]
+port = "/dev/serial/by-id/usb-Arduino__www.arduino.cc__0043_44238313239351215192-if00"
+[nodes.sensor]
+port = "/dev/serial/by-id/usb-Arduino__www.arduino.cc__0043_9563431363235170F102-if00"
+
+[link]
+baud = 115200
+heartbeat_ms = 250            # PROV  Pi -> node HB period; node answers each HB with its status
+node_timeout_ms = 1000        # PROV  node stops belt/relays if no valid frame for this long
+pi_timeout_ms = 1500          # PROV  Pi declares the node lost if no status for this long
+ack_timeout_ms = 300          # PROV
+retries = 2
+hello_timeout_s = 8
+
+[pins.pi]                     # BCM numbering
+entry_ir = 17                 # entry IR obstacle module OUT (module powered from Pi 3.3 V)
+cnn_ir = 27                   # camera-station IR obstacle module OUT
+voc_ir = 22                   # VOC-station IR obstacle module OUT
+estop_status = 23             # E-STOP status contact to GND (internal pull-up)
+estop_pressed_high = true     # true: NC button, open contact = pressed (broken wire stops the line, safest)
+                              # false: NO button, closed to GND = pressed (broken wire reads released!)
+exit_ir = -1                  # -1 = not fitted
+chute_servo = -1              # -1 = chute servo on the motor node D9 (pins.motor_node.servo).
+                              #   18 = Pi GPIO18 hardware PWM instead (needs dtoverlay=pwm,pin=18,func=2 in /boot/firmware/config.txt)
+ir_active_low = true          # true: module OUT goes LOW when a fillet is in front (FC-51 style). Check: python -m fishline bench sensors
+manual_ir = false             # true = no IR sensors fitted: the operator taps ENTRY / CAMERA / GAS on the dashboard
+                              #   when the fillet is there. Arrivals are then logged UNVERIFIED (operator said so).
+
+[pins.motor_node]             # Arduino Uno R3
+step = 8                      # UNCONF  stepper driver CW input (1-pulse mode: step pulses)
+dir = 7                       # UNCONF  stepper driver CCW input (1-pulse mode: direction)
+hold_off = 5                  # UNCONF  stepper driver HOLD OFF input (high = motor released)
+servo = 9                     # chute servo signal (used when pins.pi.chute_servo = -1); servo + on its own supply, GND to Uno GND
+light_relay = 6
+estop_sense = -1              # -1 = not fitted
+
+[pins.sensor_node]
+fan_relay = 7
+
+[relays.light]
+active_low = false            # the light relay module is active-HIGH
+settle_s = 1.0                # PROV  wait after light ON before capture
+max_on_s = 30                 # firmware forces it off after this
+
+[relays.fan]
+active_low = true             # UNCONF
+fault_state = "off"
+
+[conveyor]                    # Autonics A6K-G264 stepper + step/direction driver (model UNCONF)
+step_hz = 400                 # compiled default belt pulse rate, max 8000
+speed_hz = 400                # run-time belt rate sent with every BELT FWD (dashboard-editable, 100-2000)
+start_hz = 200                # PROV  first pulse rate; too high and the motor stalls at start
+ramp_ms = 500                 # PROV  time from start_hz to step_hz
+fwd_dir_high = false          # true ran this belt backwards
+entry_hold_s = 5.0            # safety hold after a fillet is placed, before the belt moves
+debounce_ms = 50
+checkpoint_timeout_s = 20
+camera_centering_s = 0.7
+voc_centering_s = 1.5
+discharge_s = 2.0             # PROV belt run that drops the fillet into the chute
+rearm_clear_s = 0.5
+max_belt_run_s = 30           # firmware hard limit per belt run
+
+[chute]                       # servo swivel chute, 3 outlets; signal from the motor node D9 (or pins.pi.chute_servo)
+servo_model = "UNCONFIRMED"
+angle_fresh = 90              # degrees; home: the chute rests here between fillets
+angle_review = 120
+angle_spoiled = 60
+travel_ms = 1500              # PROV  time allowed for the slowest move; time it on the bench, no sensor checks it
+settle_ms = 200               # PROV
+
+[camera]
+backend = "usb"               # "usb" = UGREEN webcam | "csi" = Pi Camera Module 3 NoIR
+usb_device = "/dev/v4l/by-id/usb-UGREEN_Camera_UGREEN_Camera_SN0001-video-index0"
+width = 640
+height = 480
+af_mode = "continuous"
+capture_timeout_s = 10
+capture_retries = 2
+min_mean = 30                 # PROV image validity: mean brightness 0-255
+max_mean = 225                # PROV
+min_sharpness = 20.0          # PROV variance of Laplacian
+exposure = 0                  # USB only. 0 = auto. Fixed exposure (1-5000, UGREEN units of 0.1 ms) stops a white fillet burning out; set with ~/cam_calibrate.py
+gain = 0                      # USB only, 0-100, used only when exposure is fixed
+wb_temperature = 0            # USB only. 0 = auto white balance, else 2800-6500 K (fixed colour from photo to photo)
+save_dir = "captures"
+
+[model]
+path = "models/fillet_yolo11n_cls_withspoiled_ncnn_model"   # YOLO11n-cls (NCNN export for the Pi), trained with belt spoiled photos
+labels = ["fresh", "no_fish", "spoiled"] # index order — the ONLY place class order is defined; must equal the model's classes
+input_size = 224
+trained_on_camera = "usb"           # UNCONF — belt spoiled photos were all on white paper (background confound); validate on the belt
+confidence_threshold = 0.80         # PROV
+inference_timeout_s = 8
+startup_timeout_s = 90
+num_threads = 4
+
+[anomaly]
+enabled = true
+dark_delta = 65
+min_area_px = 400
+edge_margin_px = 15
+roi = [0.0, 0.0, 1.0, 1.0]    # scan area as photo fractions: [x0, y0, x1, y1], or 4 belt corners [x,y, x,y, x,y, x,y] for a tilted camera (lid/rails/curtain excluded)
+bg_ab = []                    # belt colour [a, b] (OpenCV Lab 0-255); [] = measured in every photo from the blue belt inside roi (recommended)
+
+[voc]
+warmup = "on"                 # "off" skips the warm-up wait (dashboard Settings switch); gas readings drift while heaters are cold
+warmup_min = 30               # PROV minimum heater-on time (node uptime) before inspections
+pre_purge_s = 5               # PROV
+stabilize_s = 3               # PROV
+sample_count = 10             # PROV
+sample_interval_ms = 500      # PROV
+post_purge_s = 10             # PROV
+sample_timeout_s = 15         # PROV
+min_valid_sensors = 2
+circuit_v = 5.0               # sensor supply across RL + Rs
+
+[voc.sensors.mq137]
+enabled = true
+adc = "A0"                    # Arduino input (no ADS1115 fitted); "ads1115:0" if one is added later
+rl_kohm = 1.02                # measured module load resistor
+valid_min_v = 0.05            # below -> open circuit / no heater
+valid_max_v = 4.90            # above -> short / saturated
+stuck_sigma_v = 0.0001        # PROV  std-dev below this over the window -> stuck (about: every sample identical)
+r0_kohm = 0.0                 # 0 = not calibrated: no Rs/R0 feature, no VOC verdict
+fresh_ratio_min = 0.0         # 0 = unset. Rs/R0 >= this -> fresh (needs experimental data)
+spoiled_ratio_max = 0.0       # 0 = unset. Rs/R0 <= this -> spoiled
+
+[voc.sensors.tgs2603]
+enabled = true
+adc = "A1"                    # Arduino input (no ADS1115 fitted); "ads1115:1" if one is added later
+rl_kohm = 10.0                # UNCONF
+valid_min_v = 0.05
+valid_max_v = 4.90
+stuck_sigma_v = 0.0001
+r0_kohm = 0.0
+fresh_ratio_min = 0.0
+spoiled_ratio_max = 0.0
+
+[environment]
+bme680_bus = 1
+bme680_address = 0x77         # this board answers at 0x77 (some boards use 0x76)
+valid_temp_c = [0.0, 50.0]
+valid_rh = [5.0, 98.0]
+stale_s = 10
+
+[fusion]
+voc_mode = "advisory"         # "required" | "advisory" | "disabled" — advisory until VOC thresholds are validated
+disagreement = "review"       # CNN and VOC disagree -> "review" | "spoiled"
+anomaly_flag = "review"       # bruise found on a fresh-looking fillet -> "review" | "spoiled"
+allow_unvalidated_camera = false
+
+[faults]
+max_resets_per_hour = 5
+max_cycle_s = 180
+
+[logging]
+dir = "logs"
+level = "info"
+rotate_mb = 20
+keep_files = 10
+db = "logs/inspections.sqlite3"
+
+[dashboard]
+bind = "0.0.0.0"              # LAN only — there is no login; never expose this port to the internet
+port = 8080
+update_ms = 500
+
+[cloud]                       # HiveMQ Cloud, MQTT over TLS. Outgoing status only: the cloud cannot command the line
+enabled = true                # needs FISHLINE_HIVEMQ_USERNAME and FISHLINE_HIVEMQ_PASSWORD in the environment
+host = "YOUR-CLUSTER.s1.eu.hivemq.cloud"   # your HiveMQ Cloud cluster host
+port = 8883
+topic = "fishline/state"
+publish_ms = 1000             # PROV

@@ -1,0 +1,32 @@
+# 30 frames saved by the first prototype that hand-review found to contain no fillet.
+# file  split  kind (belt = empty belt, also used as composite background; other = relay board, hand, blur, room)
+capture_20260924_104130_392.jpg train other
+capture_20260924_113331_837.jpg train belt
+capture_20260924_113532_817.jpg train belt
+capture_20260924_114144_500.jpg test belt
+capture_20260924_114310_214.jpg train belt
+capture_20260924_114346_246.jpg val belt
+capture_20260924_114405_625.jpg train other
+capture_20260924_114433_830.jpg test other
+capture_20260924_115209_569.jpg train other
+capture_20260924_115244_978.jpg val other
+capture_20260925_120313_533.jpg train other
+capture_20260925_141634_446.jpg train belt
+capture_20260925_142507_594.jpg test belt
+capture_20260926_164712_653.jpg train belt
+capture_20260926_164813_373.jpg test belt
+capture_20260926_165430_681.jpg train belt
+capture_20260926_165500_814.jpg train belt
+capture_20260926_165616_101.jpg val belt
+capture_20261003_160935_417.jpg train belt
+capture_20261003_162340_277.jpg test belt
+capture_20261003_162503_514.jpg train belt
+capture_20261003_164442_473.jpg train belt
+capture_20261003_164548_788.jpg test other
+capture_20261003_165759_312.jpg train belt
+capture_20261003_170417_862.jpg val belt
+capture_20261003_171231_277.jpg test belt
+capture_20261003_171533_453.jpg train belt
+capture_20261011_141206_505.jpg train belt
+capture_20261011_160138_071.jpg test other
+capture_20261011_160556_639.jpg train other

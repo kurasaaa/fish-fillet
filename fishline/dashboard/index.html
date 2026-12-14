@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fish QC Line</title>
+<style>
+  /* Cold-chain QC console. Presentation only: every class name below is the one the script sets. */
+  :root{
+    --bg:#07111B;--surface:#0D1B28;--surface-raised:#122333;--surface-soft:#172B3C;
+    --border:#263C50;--border-strong:#35536B;
+    --text:#E7F0F7;--text-muted:#9CB2C5;--text-dim:#7D94A8;
+    --accent:#35C9C0;--accent-soft:#14363B;
+    --success:#3DD68C;--warning:#E8B45C;--danger:#EF6B72;--info:#6CB8F5;
+    --r:10px;--r-sm:8px;--r-xs:6px;
+    --sans:"Inter","Segoe UI",Roboto,-apple-system,Helvetica,Arial,sans-serif;
+    --font-mono:"JetBrains Mono","SF Mono","Roboto Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg)}
+  body{font-family:var(--sans);color:var(--text);min-height:100vh;font-size:14px;line-height:1.45;transition:opacity .3s;
+       -webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+  .mono{font-family:var(--font-mono)}
+  button{font:inherit}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r-xs)}
+  .app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+
+  /* ---------- sidebar */
+  .side{background:var(--surface);border-right:1px solid var(--border);padding:20px 12px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:2px}
+  .brand{display:flex;align-items:center;gap:12px;padding:2px 10px 20px;margin-bottom:10px;border-bottom:1px solid var(--border)}
+  .logo{font-weight:800;font-size:12px;letter-spacing:.04em;color:var(--accent);width:34px;height:34px;border-radius:var(--r-sm);
+        background:var(--accent-soft);border:1px solid #35C9C055;display:flex;align-items:center;justify-content:center;flex:none}
+  .brand b{display:block;font-size:14px;font-weight:700;letter-spacing:.01em}
+  .brand span{font-size:10.5px;color:var(--text-dim);letter-spacing:.14em}
+  .nav{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:var(--r-sm);color:var(--text-muted);cursor:pointer;border:0;background:none;
+       text-align:left;font-weight:600;font-size:13.5px;width:100%;transition:background-color .12s,color .12s}
+  .nav:hover{background:var(--surface-soft);color:var(--text)}
+  .nav.on{background:var(--accent-soft);color:var(--text);box-shadow:inset 3px 0 0 var(--accent)}
+  .nav .ic{width:20px;text-align:center}
+  .nav .badge{margin-left:auto;background:var(--danger);color:#1B0709;border-radius:999px;font-size:10.5px;font-weight:800;padding:1px 8px;min-width:20px;text-align:center}
+  .side .foot{margin-top:auto;font-size:10.5px;color:var(--text-dim);padding:12px 10px 4px;line-height:1.7;border-top:1px solid var(--border)}
+
+  /* ---------- main + page header */
+  main{padding:24px 32px 64px;max-width:1320px;width:100%;margin:0 auto}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--border)}
+  .top h1{font-size:22px;font-weight:700;letter-spacing:-.01em}
+  .top .sub{color:var(--text-dim);font-size:12.5px;margin-top:3px}
+  .pill{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;font-weight:700;font-size:11.5px;letter-spacing:.08em;
+        border:1px solid #3DD68C55;background:#3DD68C12;color:var(--success)}
+  .pill.fault{border-color:#E8B45C66;background:#E8B45C14;color:var(--warning)}
+  .pill.estop{border-color:#EF6B7277;background:#EF6B721C;color:var(--danger)}
+  .pill.stale{border-color:#9CB2C544;background:#9CB2C510;color:var(--text-muted)}
+  .pill.idle{border-color:#6CB8F555;background:#6CB8F512;color:var(--info)}
+  .dot{width:8px;height:8px;border-radius:50%;background:currentColor;display:inline-block;flex:none}
+  .pulse{animation:pulse 1.6s ease-in-out infinite} @keyframes pulse{50%{opacity:.3}}
+  .conn{font-size:11px;color:var(--text-dim)}
+
+  /* banners: informative strips, the color edge carries the level and the text says it too */
+  .banner{border-radius:var(--r-sm);padding:10px 14px;margin-bottom:8px;font-size:13px;font-weight:600;border:1px solid var(--border);border-left-width:3px;
+          display:flex;gap:10px;align-items:flex-start;background:var(--surface)}
+  .b-bad{background:#EF6B7212;border-color:#EF6B7255;border-left-color:var(--danger);color:#F79AA0}
+  .b-warn{background:#E8B45C10;border-color:#E8B45C44;border-left-color:var(--warning);color:#F0C67E}
+  .b-info{background:#6CB8F50D;border-color:#6CB8F533;border-left-color:var(--info);color:#A9D3F8;font-weight:500}
+  #banners:not(:empty){margin-bottom:16px}
+
+  /* ---------- cards */
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:20px;margin-bottom:16px}
+  .card h3{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);margin-bottom:14px;font-weight:700;display:flex;align-items:center;gap:8px}
+  .card h3 .r{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500;font-size:12px;color:var(--text-dim)}
+  .grid{display:grid;gap:16px} .grid>.card{margin-bottom:0} .grid{margin-bottom:16px}
+  .g2{grid-template-columns:1fr 1fr} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)}
+  @media(max-width:1100px){.g4{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1fr 1fr}}
+  @media(max-width:820px){.app{grid-template-columns:1fr}
+    .side{position:sticky;z-index:5;height:auto;flex-direction:row;flex-wrap:wrap;padding:8px 12px;gap:4px;border-right:0;border-bottom:1px solid var(--border)}
+    .brand,.side .foot{display:none}
+    .nav{width:auto;padding:8px 12px}.nav.on{box-shadow:inset 0 -2px 0 var(--accent)}.nav .lbl{font-size:12.5px}
+    main{padding:16px}.g2,.g3,.g4{grid-template-columns:1fr}}
+
+  /* tiles: values on a slightly raised surface, no borders */
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+  .tile{background:var(--surface-raised);border-radius:var(--r-sm);padding:10px 12px;min-width:0}
+  .tile .k{font-size:10px;color:var(--text-dim);letter-spacing:.1em;text-transform:uppercase;font-weight:600}
+  .tile .v{font-size:14.5px;margin-top:4px;word-break:break-word;font-weight:500}
+  .ok{color:var(--success)} .bad{color:var(--danger)} .warn{color:var(--warning)} .mut{color:var(--text-muted)} .dimt{color:var(--text-dim)}
+
+  /* ---------- buttons: primary (teal), secondary (quiet), destructive (red outline) */
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 16px;border-radius:var(--r-sm);font-weight:650;font-size:13px;cursor:pointer;
+       border:1px solid var(--border-strong);background:var(--surface-soft);color:var(--text);white-space:nowrap;
+       transition:background-color .12s,border-color .12s,color .12s}
+  .btn:hover:not(:disabled){border-color:var(--accent);background:#1C3448}
+  .btn:disabled{opacity:.4;cursor:not-allowed;filter:saturate(.4)}
+  .btn.pri{background:var(--accent);color:#04201E;border-color:var(--accent)}
+  .btn.pri:hover:not(:disabled){background:#4FD8CF;border-color:#4FD8CF}
+  .btn.dng{background:transparent;border-color:#EF6B7288;color:#F79AA0}
+  .btn.dng:hover:not(:disabled){background:#EF6B7218;border-color:var(--danger)}
+  .btn.big{padding:12px 22px;font-size:14.5px;border-radius:var(--r)} .btn.sm{padding:6px 11px;font-size:12px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  [hidden]{display:none!important}
+  .help{font-size:12.5px;color:var(--text-muted);line-height:1.55}
+
+  /* ---------- hero (live state, first thing on the page) */
+  #tab-live>.card:first-child{background:linear-gradient(180deg,var(--surface-raised),var(--surface) 70%);border-color:var(--border-strong);padding:22px 24px 18px}
+  .hero{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  .hdot{width:16px;height:16px;border-radius:50%;background:currentColor}
+  .hero .icon{color:var(--accent);width:52px;height:52px;border-radius:var(--r);display:flex;align-items:center;justify-content:center;
+              background:var(--accent-soft);background:color-mix(in srgb,currentColor 14%,transparent);border:1px solid color-mix(in srgb,currentColor 30%,transparent);flex:none}
+  .hero .icon.h-ok,.h-ok{color:var(--accent)} .hero .icon.h-run,.h-run{color:var(--info)} .hero .icon.h-bad,.h-bad{color:var(--danger)}
+  .hero .say{font-size:20px;font-weight:700;letter-spacing:-.01em} .hero .det{color:var(--text-muted);margin-top:4px;font-size:13.5px}
+  .hero .acts{margin-left:auto}
+
+  /* ---------- belt: linear station view */
+  .belt{position:relative;height:128px;margin:18px 0 6px}
+  .track{position:absolute;top:56px;left:2%;right:24%;height:14px;border-radius:7px;
+         background:repeating-linear-gradient(115deg,#142636 0 9px,#1D3346 9px 10px);border:1px solid var(--border)}
+  .belt.running .track{animation:slide .6s linear infinite;border-color:#35C9C066} @keyframes slide{to{background-position:20px 0}}
+  .zone{position:absolute;top:0;transform:translateX(-50%);text-align:center;width:100px;font-size:10px;color:var(--text-dim);font-weight:700;letter-spacing:.1em}
+  .zdot{width:36px;height:36px;border-radius:50%;margin:0 auto 8px;border:1px solid var(--border-strong);background:var(--surface-raised);color:var(--text-muted);
+        display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;transition:background-color .2s,border-color .2s,color .2s}
+  .zdot.act{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);box-shadow:0 0 0 4px #35C9C01A}
+  .ir{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--border-strong);margin-top:24px}
+  .ir.on{background:var(--warning);box-shadow:0 0 0 3px #E8B45C33}
+  .bins{position:absolute;right:0;top:2px;width:21%;display:flex;flex-direction:column;gap:6px}
+  .bin{font-size:11.5px;letter-spacing:.06em;padding:7px 11px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface-raised);
+       display:flex;justify-content:space-between;font-weight:700;color:var(--text-muted)}
+  .bin.tgt{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+
+  /* ---------- step timeline */
+  .tl{display:flex;flex-wrap:wrap;gap:6px}
+  .st{flex:1 1 96px;background:var(--surface-raised);border-radius:var(--r-xs);padding:8px 10px;border-top:2px solid var(--border-strong);font-size:11px;color:var(--text-muted)}
+  .st.active{border-top-color:var(--info);background:#6CB8F512;color:var(--text)}
+  .st.done{border-top-color:var(--success)} .st.failed{border-top-color:var(--danger);background:#EF6B7212;color:var(--text)}
+  .st .n{font-weight:700;text-transform:uppercase;font-size:9.5px;letter-spacing:.08em;color:var(--text-dim);margin-bottom:3px}
+  .st.active .n{color:var(--info)} .st.failed .n{color:var(--danger)}
+
+  /* ---------- event log */
+  .log{max-height:320px;overflow-y:auto;font-size:11.5px;line-height:1.6;padding-right:4px}
+  .log div{display:grid;grid-template-columns:66px 140px 1fr;gap:10px;border-bottom:1px solid #1A2D3E;padding:4px 0}
+  .log div:last-child{border-bottom:0}
+  .log::-webkit-scrollbar,pre::-webkit-scrollbar{width:8px;height:8px}
+  .log::-webkit-scrollbar-thumb,pre::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+
+  /* ---------- tables */
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #1C3042;vertical-align:top}
+  th{color:var(--text-dim);font-weight:700;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;border-bottom-color:var(--border-strong);white-space:nowrap}
+  tbody tr:last-child td{border-bottom:0}
+  tr.click{cursor:pointer} tr.click:hover{background:var(--surface-soft)}
+
+  /* ---------- problem cards (div.fault; the header pill also uses class "fault", so it is excluded) */
+  .fault:not(.pill){background:var(--surface-raised);border:1px solid var(--border);border-left:3px solid var(--warning);border-radius:var(--r-sm);padding:12px 16px;margin-bottom:8px}
+  .fault.INFO{border-left-color:var(--info)}
+  .fault.CRITICAL,.fault.ERROR{border-left-color:var(--danger);background:#EF6B720D;border-color:#EF6B7240}
+  .fault h4{font-size:14px;margin-bottom:4px;font-weight:700} .fault ul{margin:4px 0 0 18px;font-size:12.5px;color:var(--text-muted);line-height:1.55}
+  .fault .lab{color:var(--text-dim);margin-top:10px;font-size:10px;letter-spacing:.12em;font-weight:700}
+  #tab-diag>.card:first-child{border-color:var(--border-strong)}
+  #tab-diag>.card:first-child h3{color:var(--text);font-size:12px}
+  #bAck{border-color:#E8B45C77;color:#F0C67E} #bAck:hover:not(:disabled){background:#E8B45C14;border-color:var(--warning)}
+
+  /* ---------- test console */
+  .part{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:12px}
+  .part .hd{display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid #1C3042}
+  .part .hd .em{font-size:20px} .part .hd b{font-size:14px;font-weight:700}
+  .part .hd .live{margin-left:auto;font-size:11px;font-weight:700;font-family:var(--font-mono);letter-spacing:.04em;padding:3px 9px;border-radius:999px;background:var(--surface-raised)}
+  .part .hd .live:empty{display:none}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:var(--surface-raised);font-size:11.5px;font-weight:700;border:1px solid var(--border);letter-spacing:.03em}
+  .chip.on{border-color:#E8B45C88;color:var(--warning);background:#E8B45C12} .chip.okc{border-color:#3DD68C55;color:var(--success)} .chip.badc{border-color:#EF6B7277;color:var(--danger)}
+  #resCard{border-color:var(--border-strong)}
+  .res{display:grid;grid-template-columns:64px 190px 1fr;gap:12px;padding:9px 0;border-bottom:1px solid #1C3042;font-size:13px;align-items:center}
+  .res:last-child{border-bottom:0}
+  .tag{font-size:10.5px;font-weight:800;padding:3px 0;border-radius:999px;text-align:center;letter-spacing:.08em;font-family:var(--font-mono)}
+  .tag.OK{background:#3DD68C1C;color:var(--success)} .tag.CHECK{background:#E8B45C1C;color:var(--warning)} .tag.FAIL{background:#EF6B7222;color:var(--danger)}
+  img.cap{max-width:100%;border-radius:var(--r-sm);border:1px solid var(--border);margin-top:12px;display:block}
+
+  /* ---------- settings */
+  .set{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;padding:12px 0;border-bottom:1px solid #1C3042;align-items:center}
+  .set:last-child{border-bottom:0}
+  .set .lb{font-weight:600;font-size:13.5px} .set .ky{font-size:10.5px;color:var(--text-dim);margin-top:3px}
+  .set.dirty .lb{color:var(--accent)} .set.dirty{box-shadow:inset 2px 0 0 var(--accent);padding-left:12px;margin-left:-12px}
+  .set.err .lb{color:var(--danger)} .set.err input[type=number]{border-color:var(--danger)}
+  .ctl{display:flex;gap:10px;align-items:center}
+  input[type=range]{flex:1;min-width:0;accent-color:var(--accent);height:20px;cursor:pointer}
+  input[type=number]{width:92px;height:34px;background:var(--bg);border:1px solid var(--border-strong);color:var(--text);border-radius:var(--r-xs);padding:6px 8px;
+                     font-size:13px;font-family:var(--font-mono);text-align:right}
+  input[type=number]:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px #35C9C033}
+  .unit{font-size:11px;color:var(--text-dim);width:54px}
+  .seg{display:flex;background:var(--bg);border:1px solid var(--border-strong);border-radius:var(--r-sm);padding:3px;gap:3px;width:100%}
+  .seg button{flex:1;border:0;background:none;color:var(--text-muted);padding:7px 6px;border-radius:var(--r-xs);cursor:pointer;font-weight:700;font-size:12px}
+  .seg button:hover:not(.on){color:var(--text);background:var(--surface-soft)}
+  .seg button.on{background:var(--accent);color:#04201E}
+  .savebar{position:sticky;bottom:12px;z-index:4;background:#0D1B28F5;border:1px solid var(--accent);border-radius:var(--r);padding:12px 16px;display:flex;gap:12px;align-items:center;
+           box-shadow:0 10px 30px #0009;margin-bottom:16px}
+  @media(max-width:820px){.set{grid-template-columns:1fr;gap:10px}.res{grid-template-columns:60px 1fr}.res .d{grid-column:1/-1}
+    .log div{grid-template-columns:58px 1fr}.log div>span:last-child{grid-column:1/-1}
+    .hero .acts{margin-left:0;width:100%}.top{margin-bottom:14px}
+    .belt{margin-bottom:58px}.track{right:2%}.bins{top:auto;bottom:-50px;left:0;width:auto;flex-direction:row}.bin{flex:1;gap:6px}}
+  details summary{cursor:pointer;color:var(--text-muted);font-weight:600}
+  details summary:hover{color:var(--text)}
+  pre{white-space:pre-wrap;font-size:11.5px;color:var(--text-muted);max-height:420px;overflow:auto;margin-top:12px;font-family:var(--font-mono);
+      background:var(--bg);border:1px solid var(--border);border-radius:var(--r-sm);padding:12px}
+  .hidden{display:none!important}
+  #toast{position:fixed;right:20px;bottom:20px;max-width:420px;padding:12px 16px;border-radius:var(--r);font-weight:600;font-size:13px;background:var(--surface-soft);
+         border:1px solid var(--border-strong);border-left-width:3px;box-shadow:0 12px 32px #000A;opacity:0;transform:translateY(8px);transition:opacity .2s,transform .2s;pointer-events:none;z-index:9}
+  #toast.show{opacity:1;transform:none} #toast.good{border-left-color:var(--success)} #toast.badt{border-left-color:var(--danger)}
+  .sys{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid #1C3042} .sys:last-child{border-bottom:0}
+  .sys b{display:block;margin-bottom:3px;font-weight:650}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><div class="logo">QC</div><div><b>Fish QC Line</b><span class="mono">OPERATOR</span></div></div>
+    <button class="nav on" data-tab="live" onclick="tab('live')"><span class="lbl">Overview</span></button>
+    <button class="nav" data-tab="test" onclick="tab('test')"><span class="lbl">Test parts</span></button>
+    <button class="nav" data-tab="cfg" onclick="tab('cfg')"><span class="lbl">Settings</span></button>
+    <button class="nav" data-tab="hist" onclick="tab('hist')"><span class="lbl">History</span></button>
+    <button class="nav" data-tab="diag" onclick="tab('diag')"><span class="lbl">Problems</span><span class="badge hidden" id="faultBadge">0</span></button>
+    <button class="nav" data-tab="sys" onclick="tab('sys')"><span class="lbl">System</span></button>
+    <div class="foot mono" id="footInfo">—</div>
+  </aside>
+
+  <main>
+    <div class="top">
+      <div><h1 id="title">Overview</h1><div class="sub" id="conn">connecting…</div></div>
+      <div class="pill mono" id="pill"><span class="dot pulse"></span><span id="pillText">—</span></div>
+    </div>
+    <div id="banners"></div>
+
+    <!-- ============================== OVERVIEW -->
+    <section id="tab-live">
+      <div class="card">
+        <div class="hero">
+          <div class="icon" id="heroIcon"><span class="hdot"></span></div>
+          <div><div class="say" id="heroSay">—</div><div class="det" id="heroDet">—</div></div>
+          <div class="acts row">
+            <button class="btn pri big" id="bStart" onclick="cmd('start')">Start line</button>
+            <button class="btn big" id="bStop" onclick="cmd('stop')">Stop after this fillet</button>
+          </div>
+        </div>
+        <div class="belt" id="belt">
+          <div class="track"></div>
+          <div class="zone" style="left:6%"><div class="zdot" id="z-entry">1</div>ENTRY<br><span class="ir" id="ir-entry"></span></div>
+          <div class="zone" style="left:28%"><div class="zdot" id="z-cam">2</div>CAMERA<br><span class="ir" id="ir-cnn"></span></div>
+          <div class="zone" style="left:52%"><div class="zdot" id="z-voc">3</div>GAS<br><span class="ir" id="ir-voc"></span></div>
+          <div class="zone" style="left:72%"><div class="zdot" id="z-chute">4</div>CHUTE<br><span class="ir" id="ir-exit"></span></div>
+          <div class="bins mono">
+            <div class="bin" id="bin-FRESH"><span>FRESH</span><span id="c-FRESH">0</span></div>
+            <div class="bin" id="bin-REVIEW"><span>REVIEW</span><span id="c-REVIEW">0</span></div>
+            <div class="bin" id="bin-SPOILED"><span>SPOILED</span><span id="c-SPOILED">0</span></div>
+          </div>
+        </div>
+        <div class="row" style="margin:8px 0;align-items:center">
+          <span class="mut">Fillet detection</span>
+          <div class="seg" style="width:auto;flex:0 0 auto"><button type="button" id="mode-manual" onclick="setMode(true)">Manual</button><button type="button" id="mode-auto" onclick="setMode(false)">Automatic</button></div>
+          <span class="mut" id="modeNote"></span>
+        </div>
+        <div class="row" id="manualIr" hidden style="margin:8px 0">
+          <span class="mut">No IR sensors: tap where the fillet is now</span>
+          <button class="btn" id="tap-entry" onclick="irTap('entry')">Fillet at ENTRY</button>
+          <button class="btn" id="tap-cnn" onclick="irTap('cnn')">Fillet at CAMERA</button>
+          <button class="btn" id="tap-voc" onclick="irTap('voc')">Fillet at GAS</button>
+          <button class="btn" id="tap-clear" onclick="irTap('clear')">Belt clear</button>
+        </div>
+        <div class="mono dimt" style="font-size:11.5px">machine state <span id="state" class="ok">—</span> · fillet <span id="cid">—</span> · failed <span id="c-FAILED">0</span></div>
+      </div>
+      <div class="card"><h3>This fillet, step by step</h3><div class="tl" id="timeline"></div></div>
+      <div class="grid g3">
+        <div class="card"><h3>Camera check</h3><div class="tiles" id="cnn"></div><div id="capimg"></div></div>
+        <div class="card"><h3>Gas check <span class="r mut" id="vocmode"></span></h3><div class="tiles" id="voc"></div></div>
+        <div class="card"><h3>Decision &amp; chute</h3><div class="tiles" id="dec"></div></div>
+      </div>
+      <div class="grid g2">
+        <div class="card"><h3>Parts status</h3><div class="tiles" id="outs"></div></div>
+        <div class="card"><h3>What the machine did</h3><div class="log mono" id="log"></div></div>
+      </div>
+    </section>
+
+    <!-- ============================== TESTS -->
+    <section id="tab-test" class="hidden">
+      <div class="card">
+        <div class="hero">
+          <div class="icon"><span class="hdot"></span></div>
+          <div><div class="say">Test every part with one click</div>
+            <div class="det">Checks temperature, gas sensors, camera, light and fan. Nothing moves. Takes about 15 seconds.</div></div>
+          <div class="acts"><button class="btn pri big" data-tool="all" onclick="tool('all')">Check everything</button></div>
+        </div>
+        <div class="help" id="toolWhy" style="margin-top:10px"></div>
+      </div>
+
+      <div class="card" id="resCard"><h3>Test results <span class="r mut" id="resHead">no test run yet</span></h3><div id="toolRes"><div class="help">Press a test button. The results appear here.</div></div><div id="toolImg"></div></div>
+
+      <div class="grid g2">
+        <div class="part"><div class="hd"><b>Position sensors (IR)</b><span class="live mut">live</span></div>
+          <div class="chips" id="irChips"></div>
+          <div class="help">Wave your hand in front of each sensor. Its light should turn yellow (BLOCKED) and go back to clear.</div></div>
+        <div class="part"><div class="hd"><b>Emergency stop</b><span class="live" id="estopLive">—</span></div>
+          <div class="help">Press the red button: this should say PRESSED. Twist to release: it should say released.
+            If it never changes when you press it, the button is not wired to the Pi (GPIO 23 and GND), so it cannot protect anyone. Fix that before running the belt.</div></div>
+        <div class="part"><div class="hd"><b>Inspection light</b><span class="live" id="lightLive">—</span></div>
+          <div class="row"><button class="btn" data-tool="light" onclick="tool('light','ON')">Turn ON</button><button class="btn" data-tool="light" onclick="tool('light','OFF')">Turn OFF</button></div>
+          <div class="help">You should hear the relay click and see the light. It switches itself off after 30 s.</div></div>
+        <div class="part"><div class="hd"><b>Gas chamber fan</b><span class="live" id="fanLive">—</span></div>
+          <div class="row"><button class="btn" data-tool="fan" onclick="tool('fan','ON')">Turn ON</button><button class="btn" data-tool="fan" onclick="tool('fan','OFF')">Turn OFF</button></div>
+          <div class="help">You should hear the relay click and the fan spin. It switches itself off after 60 s.</div></div>
+        <div class="part"><div class="hd"><b>Gas sensors</b><span class="live mut" id="gasLive"></span></div>
+          <div class="row"><button class="btn" data-tool="gas" onclick="tool('gas')">Read sensors (5 s)</button></div>
+          <div class="help">Takes 20 readings. In clean air they should stay steady. If they jump around, a wire is loose.</div></div>
+        <div class="part"><div class="hd"><b>Temperature &amp; humidity</b><span class="live mut" id="envLive"></span></div>
+          <div class="row"><button class="btn" data-tool="env" onclick="tool('env')">Read now</button></div>
+          <div class="help">Reads the BME680 sensor. Room air is usually 24–34 °C here.</div></div>
+        <div class="part"><div class="hd"><b>Camera + AI model</b><span class="live" id="camLive">—</span></div>
+          <div class="row"><button class="btn" data-tool="camera" onclick="tool('camera')">Take a test photo</button></div>
+          <div class="help">Takes a photo and asks the AI what it sees. With no fillet it should say <b>no_fish</b>. If the camera was unplugged, this also retries it.</div></div>
+        <div class="part"><div class="hd"><b>Chute (servo)</b><span class="live" id="chuteLive">—</span></div>
+          <div class="row"><button class="btn" data-tool="chute" onclick="tool('chute','FRESH')">FRESH (home)</button><button class="btn" data-tool="chute" onclick="tool('chute','REVIEW')">REVIEW</button><button class="btn" data-tool="chute" onclick="tool('chute','SPOILED')">SPOILED</button></div>
+          <div class="help">Caution: moves. Keep hands away. There is no position sensor, so watch that it really moves.</div></div>
+        <div class="part"><div class="hd"><b>Conveyor belt</b><span class="live" id="beltLive">—</span></div>
+          <div class="row"><button class="btn" data-tool="belt" onclick="tool('belt',1)">Run 1 s</button><button class="btn" data-tool="belt" onclick="tool('belt',3)">Run 3 s</button></div>
+          <div class="help">Caution: moves. Keep hands away. Runs at the speed set in Settings → Belt speed. It stops by itself.</div></div>
+        <div class="part"><div class="hd"><b>Arduino boards</b><span class="live" id="nodesLive">—</span></div>
+          <div class="help">Both should say online. If one is offline, check its USB cable to the Pi, then press Reset on the Problems page.</div></div>
+      </div>
+    </section>
+
+    <!-- ============================== SETTINGS -->
+    <section id="tab-cfg" class="hidden">
+      <div class="card"><div class="help" id="cfgNote">Loading…</div></div>
+      <div id="cfgGroups"></div>
+      <div class="savebar hidden" id="saveBar"><b id="dirtyN">0 changes</b><span class="help" id="cfgMsg"></span>
+        <span style="margin-left:auto" class="row"><button class="btn" onclick="loadCfg()">Undo changes</button><button class="btn pri" onclick="saveCfg()">Save</button></span></div>
+      <div class="card"><details><summary>Engineering settings (read-only: change these in the config file and reflash)</summary><pre id="engCfg"></pre></details></div>
+    </section>
+
+    <!-- ============================== HISTORY -->
+    <section id="tab-hist" class="hidden">
+      <div class="card"><div class="row"><button class="btn" onclick="loadHist()">Refresh</button>
+        <a class="btn" href="/api/records.csv" style="text-decoration:none">Download CSV (Excel)</a></div></div>
+      <div class="card" style="overflow-x:auto"><table><thead><tr><th>fillet</th><th>time</th><th>status</th><th>result</th><th>camera</th><th>gas</th><th>bruise</th><th>problems</th></tr></thead>
+        <tbody id="hist"></tbody></table></div>
+      <div class="card hidden" id="recPanel"><h3>Fillet <span id="recId"></span></h3><div id="recImg"></div><pre id="recJson"></pre></div>
+    </section>
+
+    <!-- ============================== PROBLEMS -->
+    <section id="tab-diag" class="hidden">
+      <div class="card"><h3>Problems stopping the line</h3><div id="activeFaults"></div>
+        <div class="row" style="margin-top:10px"><button class="btn" id="bAck" onclick="cmd('ack')">1 · I have read this (acknowledge)</button>
+          <button class="btn pri" id="bReset" onclick="cmd('reset')">2 · Fixed it, try again (reset)</button></div>
+        <div class="help" style="margin-top:10px">Fix the cause first, then press 1 and 2 (after an emergency stop, 2 alone is enough). Reset is refused while the cause is still there
+          (E-STOP pressed, a fillet still on a sensor). Clear the belt by hand before reset: the chute goes back to REVIEW.</div></div>
+      <div class="card"><h3>Recent warnings</h3><div id="warnings"></div></div>
+      <div class="grid g2">
+        <div class="card"><h3>Boards &amp; heartbeat</h3><div class="tiles" id="nodes"></div></div>
+        <div class="card"><h3>Configuration check</h3><div id="cfgprob" class="mono" style="font-size:12px"></div></div>
+      </div>
+      <div class="card" style="overflow-x:auto"><h3>Problem history</h3><table><thead><tr><th>time</th><th>code</th><th>level</th><th>part</th><th>what happened</th><th>fillet</th></tr></thead><tbody id="fhist"></tbody></table></div>
+    </section>
+
+    <!-- ============================== SYSTEM -->
+    <section id="tab-sys" class="hidden">
+      <div class="card"><h3>Raspberry Pi</h3>
+        <div class="sys"><div><b>Restart the program</b><div class="help">Use this if the page or a part acts strange. Takes a few seconds. The Pi stays on.</div></div>
+          <button class="btn" data-sys onclick="sys('restart_app','Restart the program now?')">Restart program</button></div>
+        <div class="sys"><div><b>Restart the Raspberry Pi</b><div class="help">Full reboot. Takes about 1 minute, then this page comes back by itself.</div></div>
+          <button class="btn" data-sys onclick="sys('reboot','Restart the whole Raspberry Pi now?')">Reboot Pi</button></div>
+        <div class="sys"><div><b>Turn off the Raspberry Pi</b><div class="help">Always do this before unplugging the power. To turn it on again, unplug and plug the power back in.</div></div>
+          <button class="btn dng" data-sys onclick="sys('poweroff','Turn OFF the Raspberry Pi? You will need to unplug and replug it to start again.')">Power off</button></div>
+        <div class="help" id="sysWhy" style="margin-top:8px"></div>
+      </div>
+      <div class="card"><h3>About this machine</h3><div class="tiles" id="about"></div></div>
+    </section>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S = null, lastMsg = 0, busy = false;
+const UPDATE_STALE_MS = 3000;
+const TITLES = {live:'Overview', test:'Test parts', cfg:'Settings', hist:'History', diag:'Problems', sys:'System'};
+
+function tab(name) {
+  document.querySelectorAll('.nav').forEach(x => x.classList.toggle('on', x.dataset.tab === name));
+  Object.keys(TITLES).forEach(n => $('tab-' + n).classList.toggle('hidden', n !== name));
+  $('title').textContent = TITLES[name];
+  if (location.hash !== '#' + name) history.replaceState?.(null, '', '#' + name);
+  if (name === 'hist') loadHist();
+  if (name === 'cfg' && !Object.keys(edits).length) loadCfg();   // keep unsaved edits when coming back to Settings
+}
+
+// Open with ?cloud=<hivemq host> to watch the line through HiveMQ Cloud: read-only, the page stores no password.
+const CLOUD = new URLSearchParams(location.search).get('cloud');
+function connectCloud() {
+  const s = document.createElement('script');
+  s.src = 'https://unpkg.com/mqtt@5.3.5/dist/mqtt.min.js';
+  s.onload = () => {
+    const c = mqtt.connect(`wss://${CLOUD}:8884/mqtt`, {username: prompt('HiveMQ read-only username'), password: prompt('HiveMQ read-only password')});
+    c.on('connect', () => c.subscribe('fishline/state'));
+    c.on('message', (t, p) => { lastMsg = Date.now(); S = JSON.parse(p.toString()); render(); });
+    c.on('error', () => { $('conn').textContent = 'HiveMQ connection failed'; });
+  };
+  document.head.append(s);
+}
+function connect() {
+  if (CLOUD) return connectCloud();
+  const es = new EventSource('/api/stream');
+  es.onmessage = e => { lastMsg = Date.now(); S = JSON.parse(e.data); render(); };
+  es.onerror = () => { $('conn').textContent = 'connection lost, retrying…'; };
+}
+setInterval(() => {   // never show stale data as live
+  const stale = Date.now() - lastMsg > UPDATE_STALE_MS;
+  document.body.style.opacity = stale && S ? .6 : 1;
+  if (stale) { $('pill').className = 'pill mono stale'; $('pillText').textContent = S ? 'OFFLINE' : 'CONNECTING';
+               $('conn').textContent = S ? 'no update for ' + Math.round((Date.now()-lastMsg)/1000) + ' s (Pi restarting or Wi-Fi lost?)' : 'connecting…'; }
+}, 1000);
+
+let toastT = 0;
+function toast(ok, msg) {
+  const t = $('toast'); t.textContent = msg; t.className = 'show ' + (ok ? 'good' : 'badt');
+  clearTimeout(toastT); toastT = setTimeout(() => { t.className = ''; }, 4500);
+}
+async function post(url, body) {
+  if (CLOUD) return {ok:false, msg:'cloud view is read-only'};
+  return fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)})
+    .then(r => r.json()).catch(() => ({ok:false, msg:'no answer from the Pi'}));
+}
+async function setMode(manual) {
+  if (busy) return; busy = true;
+  try { const r = await post('/api/config', {'pins.pi.manual_ir': manual});
+        toast(r.ok, r.ok ? (manual ? 'Manual mode' : 'Automatic mode') + ' saved: applies when the line is idle' : (r.msg || Object.values(r.errors || {}).join('; '))); }
+  finally { busy = false; }
+}
+async function irTap(p) { if (busy) return; busy = true; try { const r = await post('/api/cmd', {cmd:'ir', arg:p}); toast(r.ok, r.msg); } finally { busy = false; } }
+async function cmd(c) { if (busy) return; busy = true; try { const r = await post('/api/cmd', {cmd:c}); toast(r.ok, r.msg); } finally { busy = false; } }
+async function tool(name, arg) {
+  if (busy) return; busy = true;
+  try { const r = await post('/api/tool', {tool:name, arg}); toast(r.ok, r.msg); if (r.ok) $('resCard').scrollIntoView?.({behavior:'smooth', block:'nearest'}); }
+  finally { busy = false; }
+}
+async function sys(action, question) {
+  if (!confirm(question)) return;
+  const r = await post('/api/system', {action}); toast(r.ok, r.msg);
+}
+
+const tile = (k, v, cls='') => `<div class="tile"><div class="k">${esc(k)}</div><div class="v mono ${cls}">${v}</div></div>`;
+const fmtT = t => t ? new Date(t*1000).toLocaleTimeString() : '—';
+const imgUrl = p => '/images/' + encodeURI(String(p).replace(/\\/g, '/').split('/captures/').pop().replace(/^captures\//, ''));
+// photo + the bruise scan's marked-up copy (green = fillet outline it found, red boxes = dark spots)
+const photos = (img, an, style = '') => !img ? '' : `<div style="display:flex;gap:10px;flex-wrap:wrap">
+  <figure style="margin:0;flex:1 1 220px${style}"><img class="cap" src="${imgUrl(img)}"><figcaption class="mut" style="font-size:12px">Photo</figcaption></figure>
+  ${an && an.annotated_path ? `<figure style="margin:0;flex:1 1 220px${style}"><img class="cap" src="${imgUrl(an.annotated_path)}"><figcaption class="mut" style="font-size:12px">Bruise scan: green = fillet found, red boxes = dark spots${an.spot_count != null ? ` (${an.spot_count} spot${an.spot_count === 1 ? '' : 's'}, ${an.spot_area_pct}% of fillet)` : ''}</figcaption></figure>` : ''}</div>`;
+const STAGE_SAY = {detected:'Fillet placed, waiting a moment', camera:'Moving to the camera', capture:'Taking a photo', cnn:'AI is looking at the photo',
+  voc_station:'Moving to the gas station', voc_sampling:'Smelling the fillet (gas sensors)', decision:'Deciding fresh or spoiled', separator:'Turning the chute',
+  discharge:'Dropping into the bin', complete:'Finishing up'};
+
+function hero(s, c, stg) {
+  if (s.state === 'EMERGENCY_STOP') return ['Emergency stop was pressed', 'Belt stopped, chute holding. Clear the belt, release the button if it stays down, then press Reset on the Problems page and Start line.'];
+  if (s.state === 'FAULT') return ['Line stopped: something needs a look', (s.faults_active[0] ? s.faults_active[0].component + ': ' + s.faults_active[0].observed.replace(/\.?\s*$/, '. ') : '') + 'See the Problems page.'];
+  if (s.tool && s.tool.status === 'running') return ['Testing: ' + s.tool.label, 'See the Test parts page for results.'];
+  if (s.state === 'BOOT' || s.state === 'SELF_TEST') return ['Starting up and checking parts…', s.warmup_left_min > 0 ? `Gas sensors warming up: ${s.warmup_left_min.toFixed(0)} min left.` : 'This takes a few seconds.'];
+  if (s.cycle_active) return ['Inspecting fillet ' + c.id, STAGE_SAY[stg] || s.state];
+  if (s.state === 'IDLE_READY') return s.running ? ['Ready: place a fillet at the entry', 'The belt starts by itself when the entry sensor sees a fillet.']
+                                              : ['Line is stopped', 'Press Start line to inspect fillets.'];
+  return [s.state, ''];
+}
+
+function render() {
+  const s = S, c = s.cycle || {}, m = s.nodes.motor.status || {}, sn = s.nodes.sensor.status || {};
+  const faulted = s.state === 'FAULT', estop = s.state === 'EMERGENCY_STOP', perm = s.tool_permission || {tests:false, motion:false, reason:''};
+  $('conn').textContent = 'live · ' + (s.mode === 'simulation' ? 'SIMULATION' : 'real machine') + ' · settings ' + s.config_hash;
+  $('pill').className = 'pill mono' + (estop ? ' estop' : faulted ? ' fault' : s.running ? '' : ' idle');
+  $('pill').firstElementChild?.classList.toggle('pulse', s.cycle_active || estop || faulted);
+  $('pillText').textContent = estop ? 'E-STOP' : faulted ? 'STOPPED · PROBLEM' : s.cycle_active ? 'INSPECTING' : s.running ? 'RUNNING' : 'STOPPED';
+  const nf = s.faults_active.length; $('faultBadge').textContent = nf; $('faultBadge').classList.toggle('hidden', !nf);
+  $('footInfo').innerHTML = `${s.mode === 'simulation' ? 'SIMULATION' : 'hardware'}<br>speed ${esc(s.speed_hz)} pulses/s<br>settings ${esc(s.config_hash)}`;
+  // banners
+  const b = [];
+  if (s.mode === 'simulation') b.push(['b-info', 'SIMULATION: no real machine is connected. All readings are pretend.']);
+  if (s.manual_ir) b.push(['b-info', 'Manual mode: tap the fillet buttons under the belt as it reaches each station. Arrivals are not checked by a sensor.']);
+  $('mode-manual').classList.toggle('on', !!s.manual_ir); $('mode-auto').classList.toggle('on', !s.manual_ir);
+  $('modeNote').textContent = s.manual_ir ? 'you tap each station' : 'IR sensors detect the fillet';
+  $('manualIr').hidden = !s.manual_ir;
+  ['entry','cnn','voc','clear'].forEach(n => $('tap-' + n).disabled = !(s.ir_taps || []).includes(n));
+  if (estop) b.push(['b-bad', 'Emergency stop is active. Motor and servo power should be cut by the button itself.']);
+  if (faulted) b.push(['b-warn', 'Line stopped: ' + s.faults_active.map(f => f.component + ': ' + f.observed).join(' | ')]);
+  if (!s.camera_domain_ok) b.push(['b-warn', `Camera "${s.camera_backend}" is not the camera the AI was trained on, so camera results go to REVIEW.`]);
+  if (s.warmup_left_min > 0) b.push(['b-info', `Gas sensors warming up: ${s.warmup_left_min.toFixed(1)} min left before inspections start.`]);
+  if (s.config_problems.length) b.push(['b-bad', 'Settings file has errors: see Problems.']);
+  if (s.speed_applies === false) b.push(['b-warn', `Belt speed setting is not active yet: the motor board has old firmware and runs at its built-in speed. Update the motor board firmware to use it.`]);
+  $('banners').innerHTML = b.map(([k, t]) => `<div class="banner ${k}">${esc(t)}</div>`).join('');
+  // overview
+  $('bStart').disabled = s.running || faulted || estop; $('bStop').disabled = !s.running;
+  $('bAck').disabled = !s.faults_active.some(f => !f.acknowledged); $('bReset').disabled = !(faulted || estop);
+  $('belt').classList.toggle('running', m.belt === 'FWD');
+  ['entry','cnn','voc','exit'].forEach(n => $('ir-' + n).classList.toggle('on', !!s.ir[n]));
+  const stg = s.cycle_active ? Object.entries(c.stages || {}).find(([, v]) => v.status === 'active')?.[0] : null;
+  const [hs, hd] = hero(s, c, stg); $('heroIcon').className = 'icon ' + (estop || faulted ? 'h-bad' : s.cycle_active ? 'h-run' : 'h-ok'); $('heroSay').textContent = hs; $('heroDet').textContent = hd;
+  const zmap = {detected:'entry', camera:'cam', capture:'cam', cnn:'cam', voc_station:'voc', voc_sampling:'voc', decision:'voc', separator:'chute', discharge:'chute', complete:'chute'};
+  ['entry','cam','voc','chute'].forEach(z => $('z-' + z).classList.toggle('act', zmap[stg] === z));
+  ['FRESH','REVIEW','SPOILED'].forEach(n => { $('c-' + n).textContent = s.counts[n];
+    $('bin-' + n).className = 'bin' + (m.chute === n || (s.cycle_active && c.chute_target === n) ? ' tgt' : ''); });
+  $('c-FAILED').textContent = s.counts.FAILED;
+  $('state').textContent = s.state + (s.phase ? ' / ' + s.phase : ''); $('state').className = faulted || estop ? 'bad' : 'ok';
+  $('cid').textContent = s.cycle ? c.id + (s.cycle_active ? '' : ' (last, ' + c.status + ')') : '—';
+  $('timeline').innerHTML = s.stages.map(n => { const v = (c.stages || {})[n] || {};
+    const d = v.start && v.end ? ((v.end - v.start)).toFixed(1) + ' s' : v.status === 'active' ? '…' : '';
+    return `<div class="st ${v.status || ''}"><div class="n">${n.replace('_',' ')}</div><div class="mono">${esc(v.status || 'waiting')} ${d}</div></div>`; }).join('');
+  const cn = c.cnn || {}, an = c.anomaly || {};
+  $('cnn').innerHTML = tile('AI says', esc(cn.label), cn.label === 'fresh' ? 'ok' : cn.label === 'spoiled' ? 'bad' : 'mut')
+    + tile('confidence', cn.confidence != null ? (cn.confidence * 100).toFixed(0) + ' %' : '—', cn.confident === false ? 'warn' : '')
+    + tile('photo ok', cn.valid == null ? '—' : cn.valid ? 'yes' : 'NO', cn.valid === false ? 'bad' : '')
+    + tile('bruise scan', esc(an.verdict), an.verdict === 'clean' ? 'ok' : an.verdict ? 'warn' : '')
+    + tile('photo', cn.image_stats ? `bright ${cn.image_stats.mean} · sharp ${cn.image_stats.sharpness}` : '—')
+    + tile('AI time', cn.duration_s != null ? cn.duration_s + ' s' : '—');
+  $('capimg').innerHTML = s.mode !== 'simulation' ? photos(cn.image, an) : '';
+  $('vocmode').textContent = 'gas counts: ' + s.voc_mode;
+  const v = c.voc || {}, prog = s.voc_progress;
+  let vh = tile('fan', sn.fan === '1' ? 'ON' : 'off', sn.fan === '1' ? 'ok' : '') + tile('readings', prog ? `${prog.got}/${prog.want}` : v.n_samples != null ? `${v.n_samples}` : '—');
+  // gas response = reading compared with clean air (1.00); lower = more spoilage gas. Not ppm: no reference-gas calibration.
+  const GAS_LABEL = {mq137: 'MQ-137 ammonia response', tgs2603: 'TGS2603 gas response'};
+  for (const name of s.sensors) { const d = (v.sensors || {})[name];
+    const val = !d ? '—' : !d.valid ? 'invalid: ' + esc(d.reason)
+      : d.ratio != null ? `${d.ratio.toFixed(2)} <span class="mut" style="font-size:11px">(clean air = 1.00, lower = more gas)</span>`
+      : `not calibrated <span class="mut" style="font-size:11px">(measure clean air first · ${d.mean_v} V)</span>`;
+    vh += tile(GAS_LABEL[name] || name.toUpperCase(), val, d ? (d.valid ? (d.ratio != null ? '' : 'warn') : 'bad') : ''); }
+  vh += tile('gas says', esc(v.verdict || (v.valid === false ? 'invalid' : v.n_samples ? 'no verdict' : '—')), v.valid === false ? 'bad' : '');
+  const e = (s.env && s.env.valid) ? s.env : null;
+  vh += tile('temp / humidity', e ? `${e.temperature_c} °C · ${e.humidity_pct} %` : (s.env && s.env.error ? 'not read' : '—'), e ? '' : 'warn');
+  $('voc').innerHTML = vh;
+  const oc = c.outcome;
+  $('dec').innerHTML = tile('result', esc(oc), oc === 'FRESH' ? 'ok' : oc === 'SPOILED' ? 'bad' : 'warn')
+    + `<div class="tile" style="grid-column:1/-1"><div class="k">why</div><div class="v" style="font-size:12.5px">${esc((c.reasons || []).join(' · '))}</div></div>`
+    + tile('chute goes to', esc(c.chute_target)) + tile('chute now', esc(m.chute), m.chute === 'NONE' ? 'warn' : '');
+  const node = (n, x) => tile(n + ' board', x.alive ? 'online' : 'OFFLINE', x.alive ? 'ok' : 'bad');
+  $('outs').innerHTML = node('motor', s.nodes.motor) + node('sensor', s.nodes.sensor) + tile('belt', m.belt === 'FWD' ? 'moving' : 'stopped', m.belt === 'FWD' ? 'ok' : '')
+    + tile('light', m.light === '1' ? 'ON' : 'off', m.light === '1' ? 'ok' : '') + tile('E-STOP', s.estop ? 'PRESSED' : 'released', s.estop ? 'bad' : 'ok')
+    + tile('camera / AI', esc(s.vision.status), s.vision.status === 'ready' ? 'ok' : 'warn');
+  $('log').innerHTML = s.events.slice().reverse().map(ev =>
+    `<div><span class="dimt">${esc(ev.time.slice(11, 19))}</span><span class="${ev.status === 'FAULT' || ev.status === 'FAILED' ? 'bad' : ev.status === 'UNVERIFIED' || ev.status === 'TIMED_OUT' ? 'warn' : 'ok'}">${esc(ev.status)}</span><span>${esc(ev.component)}: ${esc(ev.msg)}</span></div>`).join('');
+  // tests
+  document.querySelectorAll('[data-tool]').forEach(btn => {
+    const motion = btn.dataset.tool === 'chute' || btn.dataset.tool === 'belt';
+    btn.disabled = CLOUD || !(motion ? perm.motion : perm.tests); });
+  $('toolWhy').innerHTML = perm.tests && perm.motion ? '<span class="ok">All tests available.</span>'
+    : `<span class="warn">${perm.tests ? 'Moving tests (chute, belt) are off' : 'Tests are off'}: ${esc(perm.reason)}.</span>`;
+  $('irChips').innerHTML = ['entry','cnn','voc','exit'].filter(n => n in s.ir).map(n =>
+    `<span class="chip ${s.ir[n] ? 'on' : 'okc'}"><span class="dot"></span>${{entry:'ENTRY', cnn:'CAMERA', voc:'GAS', exit:'EXIT'}[n]} · ${s.ir[n] ? 'BLOCKED' : 'clear'}</span>`).join('') || '<span class="mut">no readings yet</span>';
+  const live = (id, txt, cls) => { $(id).textContent = txt; $(id).className = 'live ' + cls; };
+  live('estopLive', s.estop ? 'PRESSED' : 'released', s.estop ? 'bad' : 'ok');
+  live('lightLive', m.light === '1' ? 'ON' : 'off', m.light === '1' ? 'warn' : 'mut');
+  live('fanLive', sn.fan === '1' ? 'ON' : 'off', sn.fan === '1' ? 'warn' : 'mut');
+  live('camLive', s.vision.status, s.vision.status === 'ready' ? 'ok' : 'bad');
+  live('chuteLive', m.chute || '—', m.chute === 'NONE' ? 'warn' : 'mut');
+  live('beltLive', m.belt === 'FWD' ? 'MOVING' : 'stopped', m.belt === 'FWD' ? 'warn' : 'mut');
+  const na = s.nodes.motor.alive && s.nodes.sensor.alive;
+  live('nodesLive', na ? 'both online' : `motor ${s.nodes.motor.alive ? 'on' : 'OFF'} · sensor ${s.nodes.sensor.alive ? 'on' : 'OFF'}`, na ? 'ok' : 'bad');
+  $('envLive').textContent = e ? `${e.temperature_c} °C · ${e.humidity_pct} %` : '';
+  const t = s.tool;
+  if (t) {
+    const dur = ((t.t1 || s.t) - t.t0).toFixed(1);
+    $('resHead').innerHTML = `${esc(t.label)} · ${t.status === 'running' ? '<span class="warn">running… ' + dur + ' s</span>'
+      : `<span class="${t.status === 'done' ? 'ok' : t.status === 'check' ? 'warn' : 'bad'}">${{done:'all good', check:'check the yellow lines', failed:'something failed'}[t.status]}</span> (${dur} s)`}`;
+    $('toolRes').innerHTML = t.lines.length ? t.lines.map(l => `<div class="res"><span class="tag ${esc(l.status)}">${esc(l.status)}</span><b>${esc(l.part)}</b><span class="d mut">${esc(l.detail)}</span></div>`).join('')
+      : '<div class="help">Working…</div>';
+    $('toolImg').innerHTML = t.image && s.mode !== 'simulation' ? `<img class="cap" src="${imgUrl(t.image)}?t=${t.t1 || 0}">` : '';
+  }
+  // problems
+  const fbox = f => `<div class="fault ${f.severity}"><h4>${esc(f.component)} <span class="dimt mono" style="font-size:11px">${esc(f.code)} · ${esc(f.severity)}${f.acknowledged ? ' · read' : ''}${f.count > 1 ? ' · ' + f.count + '×' : ''}</span></h4>
+     <div>${esc(f.observed)}</div>${f.causes.length ? '<div class="lab">WHY IT MIGHT HAPPEN</div><ul>' + f.causes.map(x => '<li>' + esc(x)).join('') + '</ul>' : ''}
+     ${f.checks.length ? '<div class="lab">WHAT TO CHECK</div><ul>' + f.checks.map(x => '<li>' + esc(x)).join('') + '</ul>' : ''}</div>`;
+  $('activeFaults').innerHTML = nf ? s.faults_active.map(fbox).join('') : '<div class="ok">No problems. The line can run.</div>';
+  $('warnings').innerHTML = s.warnings.length ? s.warnings.slice().reverse().map(fbox).join('') : '<div class="mut">None.</div>';
+  const nd = (n, x) => tile(n, x.alive ? 'online' : 'OFFLINE', x.alive ? 'ok' : 'bad') + tile(n + ' firmware', esc(x.hello && (x.hello.fw + ' ' + x.hello.ver)))
+    + tile(n + ' on for', x.status.up ? Math.round(x.status.up / 60) + ' min' : '—');
+  $('nodes').innerHTML = nd('motor', s.nodes.motor) + nd('sensor', s.nodes.sensor) + tile('camera / AI', esc(s.vision.status + (s.vision.detail ? ': ' + s.vision.detail : '')));
+  $('cfgprob').innerHTML = s.config_problems.length ? s.config_problems.map(([k, r]) => `<div class="bad">${esc(k)}: ${esc(r)}</div>`).join('') : '<span class="ok">Settings are valid (' + esc(s.config_hash) + ')</span>';
+  $('fhist').innerHTML = s.fault_history.slice().reverse().map(f => `<tr><td class="mono">${esc((f.time || '').slice(11, 19))}</td><td class="mono">${esc(f.code)}</td><td>${esc(f.severity)}</td><td>${esc(f.component)}</td><td>${esc(f.observed)}</td><td class="mono">${esc(f.cycle_id)}</td></tr>`).join('');
+  // system
+  const sysOk = s.mode === 'hardware' && !s.cycle_active && !(t && t.status === 'running') && !CLOUD;
+  document.querySelectorAll('[data-sys]').forEach(btn => { btn.disabled = !sysOk; });
+  $('sysWhy').textContent = sysOk ? '' : s.mode !== 'hardware' ? 'Not available in simulation.' : 'Wait until the current fillet or test is finished.';
+  $('about').innerHTML = tile('mode', s.mode === 'simulation' ? 'simulation' : 'real machine') + tile('camera', esc(s.camera_backend))
+    + tile('belt speed', esc(s.speed_hz) + ' pulses/s' + (s.speed_applies === false ? ' (not active: old firmware)' : ''), s.speed_applies === false ? 'warn' : '') + tile('settings id', esc(s.config_hash))
+    + tile('motor firmware', esc(s.nodes.motor.hello && s.nodes.motor.hello.ver)) + tile('sensor firmware', esc(s.nodes.sensor.hello && s.nodes.sensor.hello.ver))
+    + tile('fillets done', s.counts.FRESH + s.counts.SPOILED + s.counts.REVIEW) + tile('failed', s.counts.FAILED);
+}
+
+async function loadHist() {
+  const recs = await fetch('/api/records?limit=200').then(r => r.json()).catch(() => []);
+  $('hist').innerHTML = recs.length ? recs.map(r => { const cn = r.cnn || {}, v = r.voc || {};
+    return `<tr class="click" onclick="showRec('${esc(r.id)}')"><td class="mono">${esc(r.id)}</td><td>${fmtT(r.started)}</td><td>${esc(r.status)}</td>
+      <td class="${r.outcome === 'FRESH' ? 'ok' : r.outcome === 'SPOILED' ? 'bad' : 'warn'}"><b>${esc(r.outcome)}</b></td>
+      <td class="mono">${esc(cn.label)} ${cn.confidence != null ? (cn.confidence * 100).toFixed(0) + '%' : ''}</td><td>${esc(v.verdict || (v.valid === false ? 'invalid' : ''))}</td>
+      <td>${esc((r.anomaly || {}).verdict)}</td><td class="mono">${esc((r.faults || []).map(f => f.code).join(' '))}</td></tr>`; }).join('')
+    : '<tr><td colspan="8" class="mut">No fillets inspected yet.</td></tr>';
+}
+async function showRec(id) {
+  const r = await fetch('/api/record/' + encodeURIComponent(id)).then(r => r.json());
+  $('recPanel').classList.remove('hidden'); $('recId').textContent = id;
+  $('recImg').innerHTML = r.cnn && r.mode !== 'simulation' ? photos(r.cnn.image, r.anomaly, ';max-width:420px') : '';
+  $('recJson').textContent = JSON.stringify(r, null, 2);
+}
+
+let cfgView = null, edits = {};
+async function loadCfg() {
+  cfgView = await fetch('/api/config').then(r => r.json()).catch(() => null);
+  if (!cfgView) { $('cfgNote').textContent = 'Could not load settings from the Pi.'; return; }
+  edits = {};
+  const groups = {};
+  cfgView.operator.forEach((o, i) => (groups[o.group] ??= []).push([o, i]));
+  $('cfgGroups').innerHTML = Object.entries(groups).map(([g, rows]) => `<div class="card"><h3>${esc(g)}</h3>${rows.map(([o, i]) => {
+    let ctl;
+    if (o.type === 'bool') ctl = `<div class="seg">${[true, false].map(x => `<button type="button" class="${x === o.value ? 'on' : ''}" onclick="setStr(${i}, ${x}, this)">${x ? 'on' : 'off'}</button>`).join('')}</div>`;
+    else if (o.type === 'str') ctl = `<div class="seg">${o.range.map(x => `<button type="button" class="${x === o.value ? 'on' : ''}" onclick="setStr(${i}, '${esc(x)}', this)">${esc(x)}</button>`).join('')}</div>`;
+    else { const step = o.type === 'int' ? 1 : (o.range[1] - o.range[0]) <= 1 ? 0.01 : (o.range[1] - o.range[0]) <= 30 ? 0.1 : 1;
+      ctl = `<div class="ctl"><input type="range" id="rg${i}" min="${o.range[0]}" max="${o.range[1]}" step="${step}" value="${o.value}" oninput="setNum(${i}, this.value, 'rg')">
+             <input type="number" id="nb${i}" min="${o.range[0]}" max="${o.range[1]}" step="${o.type === 'int' ? 1 : 'any'}" value="${o.value}" oninput="setNum(${i}, this.value, 'nb')"><span class="unit">${esc(o.unit)}</span></div>`; }
+    return `<div class="set" id="set${i}"><div><div class="lb">${esc(o.label)}</div><div class="ky mono">${esc(o.key)} · allowed ${esc(o.type === 'bool' ? 'on / off' : o.type === 'str' ? o.range.join(' / ') : o.range.join(' – '))}</div></div>${ctl}</div>`;
+  }).join('')}</div>`).join('');
+  $('cfgNote').textContent = cfgView.note + (cfgView.problems.length ? ' Problems: ' + cfgView.problems.map(p => p.join(': ')).join('; ') : '');
+  $('engCfg').textContent = JSON.stringify(cfgView.engineering_readonly, null, 2);
+  $('cfgMsg').textContent = ''; dirty();
+}
+function setNum(i, val, from) {
+  const o = cfgView.operator[i]; $(from === 'rg' ? 'nb' + i : 'rg' + i).value = val;
+  const n = Number(val), bad = val === '' || isNaN(n) || n < o.range[0] || n > o.range[1] || (o.type === 'int' && !Number.isInteger(n));
+  $('set' + i).classList.toggle('err', bad);
+  if (n === o.value) delete edits[o.key]; else edits[o.key] = bad ? NaN : n;
+  dirty();
+}
+function setStr(i, val, el) {
+  const o = cfgView.operator[i];
+  el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el));
+  if (val === o.value) delete edits[o.key]; else edits[o.key] = val;
+  dirty();
+}
+function dirty() {
+  const n = Object.keys(edits).length;
+  cfgView.operator.forEach((o, i) => $('set' + i).classList.toggle('dirty', o.key in edits));
+  $('saveBar').classList.toggle('hidden', !n); $('dirtyN').textContent = n + (n === 1 ? ' unsaved change' : ' unsaved changes');
+}
+async function saveCfg() {
+  if (Object.values(edits).some(v => typeof v === 'number' && isNaN(v))) { $('cfgMsg').innerHTML = '<span class="bad">Fix the red values first (outside the allowed range).</span>'; return; }
+  const r = await post('/api/config', edits);
+  if (r.ok) { toast(true, r.msg); loadCfg(); }
+  else { $('cfgMsg').innerHTML = '<span class="bad">' + esc(r.msg || Object.entries(r.errors || {}).map(([k, v]) => k + ': ' + v).join('; ')) + '</span>'; }
+}
+connect();
+const startTab = (location.hash || '').slice(1); if (TITLES[startTab]) tab(startTab);   // bookmarkable pages, e.g. /#test
+</script>
+</body>
+</html>

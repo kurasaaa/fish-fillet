@@ -1,0 +1,12 @@
+# Pi side (Python >= 3.11 for tomllib). On Raspberry Pi OS prefer the apt packages listed in README.
+pyserial>=3.5
+paho-mqtt>=2.0            # HiveMQ Cloud status publishing
+numpy>=1.24
+opencv-python>=4.8        # or apt python3-opencv
+ultralytics>=8.4          # YOLO classifier (default model); add ncnn on the Pi for the exported model
+tensorflow>=2.15          # only for the V1 .keras model; tflite-runtime is enough for a .tflite
+RPi.GPIO>=0.7.1           # Pi only
+smbus2>=0.4               # BME680 I2C bus, Pi only
+bme680>=2.0               # BME680 temp/RH, Pi only
+# picamera2: apt install python3-picamera2 (only for camera.backend = "csi")
+# tests: pytest>=8
