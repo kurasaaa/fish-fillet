@@ -30,3 +30,8 @@ models/final_model.keras
 yolo11n-cls.pt
 renders/animation/*.mp4
 renders/animation/*.blend
+
+# --- documentation and generated reports: only the root README.md is tracked ---
+*.md
+!/README.md
+docs/mass_sim/

@@ -15,14 +15,14 @@ This repository (`kurasaaa/fish-fillet`) is also the home of the **V1 web dashbo
 
 ## Engineering Background
 
-V1 was a first prototype (Pi + 2 Arduinos, DC motor, five MQ sensors, reversing belt to sort). V2 is an upgrade of that line. The V1 audit ([docs/V1_AUDIT.md](docs/V1_AUDIT.md)) found problems that V2 addresses, among them:
+V1 was a first prototype (Pi + 2 Arduinos, DC motor, five MQ sensors, reversing belt to sort). V2 is an upgrade of that line. The V1 audit found problems that V2 addresses, among them:
 
 * A dead or missing gas sensor could let spoiled fish pass (B1/B2).
 * The CNN confidence check could never trigger, and the CNN had no "not a fillet" class (B3, B18).
 * A defect-scan error passed the fillet (B4), and sorting reversed the whole belt (B5).
 * No cycle IDs, unchecked motor commands, and constants duplicated across files.
 
-The V2 design choices (details in [docs/V2_ENGINEERING_REPORT.md](docs/V2_ENGINEERING_REPORT.md)):
+The V2 design choices:
 
 * Fail closed: missing, invalid or uncertain evidence goes to REVIEW, never FRESH.
 * One TOML config file is the single source of truth; the Arduino headers are generated from it and hash-checked.
@@ -48,9 +48,9 @@ All items are from the project documents. Specifications not listed there are no
 | BME680 (I2C) | Temperature and humidity | Gas heater unused; config uses address 0x77 |
 | IR obstacle modules (FC-51 style) x3 | Fillet presence at ENTRY, CAMERA and VOC stations | Reflective; powered from Pi 3.3 V so OUT stays <= 3.3 V |
 | E-STOP status contact | Tells the Pi the line is stopped | **A hardware E-STOP that cuts motor and servo power is required and not yet built** |
-| 24 V 3 A supply + 3 buck converters | Power | Plan in [docs/WIRING_AND_POWER.md](docs/WIRING_AND_POWER.md); design only |
+| 24 V 3 A supply + 3 buck converters | Power | Wiring and power plan in `docs/wiring_diagram.png`; design only |
 
-The bill of materials and component rationale are in [docs/BILL_OF_MATERIALS.md](docs/BILL_OF_MATERIALS.md) and [docs/COMPONENT_SELECTION.md](docs/COMPONENT_SELECTION.md). Those two, and parts of `docs/SYSTEM_ARCHITECTURE.md` and `docs/MECHANICAL_DESIGN.md`, were written for an earlier ESP32-based plan and are marked partly superseded in their headers. The Pi + 2 Arduino design in this README is the current one. CAD for the camera hood, VOC tunnel and chute is in `cad/`.
+The Pi + 2 Arduino design in this README is the current one (an earlier plan used an ESP32). CAD for the camera hood, VOC tunnel and chute is in `cad/`.
 
 ## Software and Technologies
 
@@ -109,7 +109,7 @@ Belt order: load (ENTRY IR) -> camera station -> VOC station -> chute -> bins. T
 9. The chute servo moves to the matching angle and waits its travel time; the belt runs `discharge_s` to drop the fillet.
 10. The sort is logged as `COMMAND_SENT_UNVERIFIED` (no position sensor), the chute returns home, and the cycle record is written.
 
-The state sequence is: BOOT, SELF_TEST, IDLE_READY, FILLET_DETECTED, MOVE_TO_CAMERA, CAMERA_LIGHT_ON, CAMERA_SETTLE, CAPTURE_IMAGE, CNN_INFERENCE, CAMERA_RESULT_VALIDATION, MOVE_TO_VOC, VOC_PRE_PURGE, VOC_SENSOR_STABILIZE, VOC_SAMPLE, VOC_POST_PURGE, VOC_RESULT_VALIDATION, DECISION_FUSION, MOVE_TO_SORT_POSITION, SORT_DISCHARGE, VERIFY_SORT, RETURN_TO_HOME, CYCLE_COMPLETE, plus FAULT and EMERGENCY_STOP from any state. A bad CNN or VOC *result* is not a machine fault: the fillet completes the cycle and goes to REVIEW. See [docs/STATE_MACHINE.md](docs/STATE_MACHINE.md).
+The state sequence is: BOOT, SELF_TEST, IDLE_READY, FILLET_DETECTED, MOVE_TO_CAMERA, CAMERA_LIGHT_ON, CAMERA_SETTLE, CAPTURE_IMAGE, CNN_INFERENCE, CAMERA_RESULT_VALIDATION, MOVE_TO_VOC, VOC_PRE_PURGE, VOC_SENSOR_STABILIZE, VOC_SAMPLE, VOC_POST_PURGE, VOC_RESULT_VALIDATION, DECISION_FUSION, MOVE_TO_SORT_POSITION, SORT_DISCHARGE, VERIFY_SORT, RETURN_TO_HOME, CYCLE_COMPLETE, plus FAULT and EMERGENCY_STOP from any state. A bad CNN or VOC *result* is not a machine fault: the fillet completes the cycle and goes to REVIEW.
 
 ## Circuit Connections and Pin Configuration
 
@@ -146,7 +146,7 @@ From `config/machine_config.example.toml` (BCM numbering on the Pi). `UNCONF` me
 | TGS2603 analog out | A1 | UNCONF circuit and RL |
 | Fan relay | D7 | Active-LOW, UNCONF |
 
-**Chute angles** (config, degrees): FRESH 90 (home), REVIEW 120, SPOILED 60, `travel_ms = 1500` (provisional). Full I/O map: [docs/HARDWARE_IO_MAP.md](docs/HARDWARE_IO_MAP.md). Wiring and power: [docs/WIRING_AND_POWER.md](docs/WIRING_AND_POWER.md) and [docs/wiring_diagram.png](docs/wiring_diagram.png) (design only, not built).
+**Chute angles** (config, degrees): FRESH 90 (home), REVIEW 120, SPOILED 60, `travel_ms = 1500` (provisional). Wiring and power: [docs/wiring_diagram.png](docs/wiring_diagram.png) (design only, not built).
 
 ## Control Logic and Algorithms
 
@@ -223,12 +223,12 @@ The project's own status document separates real from simulated results. That di
 | CNN accuracy on held-out trout photos | **MEASURED** on real images (not on the conveyor) | See below |
 | CNN on fillet-on-belt composites | **SYNTHETIC** | Real fillet photos pasted on real belt frames |
 | Pytest suite, 49 scenarios plus unit tests | **SIMULATED** hardware, software tested | Simulator speaks the real serial protocol |
-| Arduino sketch builds | Compile only | Both sketches built for Uno with `--warnings all`, no warnings (2026-10-30 run recorded in docs) |
-| Fillet mass estimation (`docs/mass_sim/`) | **SIMULATED** | Assumed fish sizes and yield; not data, never quote as findings |
-| Belt, chute, VOC, relays, E-STOP, IR sensors | **NO DATA / DESIGN ONLY** | Bench tests listed in [docs/TEST_AND_SIMULATION_PLAN.md](docs/TEST_AND_SIMULATION_PLAN.md) section 6 are pending |
+| Arduino sketch builds | Compile only | Both sketches built for Uno with `--warnings all`, no warnings (2026-10-30 run) |
+| Fillet mass estimation | **SIMULATED** | Assumed fish sizes and yield; not data, never quote as findings |
+| Belt, chute, VOC, relays, E-STOP, IR sensors | **NO DATA / DESIGN ONLY** | Planned bench tests are pending |
 | VOC thresholds, R0, centering times, chute travel | **PROVISIONAL** | Must be set on the bench |
 
-**CNN (measured, YOLO11n-cls, trained on rainbow trout; [docs/CNN_TRAINING_REPORT.md](docs/CNN_TRAINING_REPORT.md)).** Days 1-3 labelled fresh, days 6-7 spoiled (labels from per-day TVC), split by fillet (41 train / 9 validation / 12 test). The honest estimate is the unseen-fillet **and** unseen-day row:
+**CNN (measured, YOLO11n-cls, trained on rainbow trout).** Days 1-3 labelled fresh, days 6-7 spoiled (labels from per-day TVC), split by fillet (41 train / 9 validation / 12 test). The honest estimate is the unseen-fillet **and** unseen-day row:
 
 | Test | YOLO11n-cls | V1 MobileNetV2 |
 |---|---|---|
@@ -236,7 +236,7 @@ The project's own status document separates real from simulated results. That di
 | Unseen fillets and unseen days, original photos | **81/94 = 86.2 %** | 78/94 = 83.0 % |
 | No fillet present | 67/68 = 98.5 % | 0/68 |
 
-Limits stated in the report: no real conveyor-camera fillet images exist; trout only (not validated for tilapia); DSLR photos on a white board, so colour differs from the webcam; the Pi 4B inference time has not been measured; confidence intervals understate the true uncertainty because the test images come from 12 fillets.
+Limits of this result: no real conveyor-camera fillet images exist; trout only (not validated for tilapia); DSLR photos on a white board, so colour differs from the webcam; the Pi 4B inference time has not been measured; confidence intervals understate the true uncertainty because the test images come from 12 fillets.
 
 **Run the software tests (no hardware):**
 
@@ -253,12 +253,12 @@ Result of the last run when this README was written: **127 passed** in 79 s on t
 
 * The V2 machine has not run a real fillet. All hardware items above are unverified.
 * A hardware E-STOP that cuts motor and servo power is not built; it must be proven on the bench with software commanding motion.
-* The CNN is trained on trout photos only and is not validated for tilapia, on the conveyor camera, or on the NoIR camera. Next step in the report: photograph 30+ real fillets on the belt, fresh and spoiled with an independent label, and retest.
+* The CNN is trained on trout photos only and is not validated for tilapia, on the conveyor camera, or on the NoIR camera. Next step: photograph 30+ real fillets on the belt, fresh and spoiled with an independent label, and retest.
 * VOC has no validated thresholds. Collect labelled fresh/spoiled data per species, calibrate R0, then consider `voc_mode = "required"`.
 * Chute, light and fan are open loop (command sent, not verified). An exit IR sensor would let discharge be confirmed.
 * The dashboard has no login: trusted LAN only.
 * The HiveMQ credential used by V1 was exposed in the public V1 page and must be rotated.
-* Stepper driver model, relay polarity, TGS2603 circuit and servo model are still to be confirmed ([docs/HARDWARE_IO_MAP.md](docs/HARDWARE_IO_MAP.md) section 5).
+* Stepper driver model, relay polarity, TGS2603 circuit and servo model are still to be confirmed.
 * YOLO (Ultralytics) is AGPL-3.0; closed commercial use would need a licence.
 
 ## Repository Structure
@@ -277,7 +277,7 @@ tools/       gen_firmware_config.py, train_freshness_yolo.py, no_fish_captures.t
 models/      YOLO11n-cls weights + NCNN exports
 tests/       unit, scenario, E-STOP, long-run, dashboard and vision tests
 cad/         FreeCAD parts, STEP/STL exports, drawings (PDF/PNG), generators
-docs/        design, I/O map, state machine, faults, config reference, test plan, reports
-renders/animation/  animation generator script and notes (shows an older design)
+docs/wiring_diagram.png   wiring diagram (design only)
+renders/animation/  animation generator script (shows an older design)
 requirements.txt  pytest.ini
 ```
